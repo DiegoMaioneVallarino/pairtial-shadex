@@ -137,6 +137,16 @@ export interface Light {
   orbit: number;     // radius of the path the light travels (0 = still) · sweep: half the distance it crosses
   speed: number;
   phase: number;
+  /** what the light touches: 'both' (default), only the rim and its glows ('edge'),
+   *  or only the inside of shapes ('surface': painterly interior foci) */
+  role: 'both' | 'edge' | 'surface';
+}
+
+/** The shared light field: organic deformation of every light, like light seen through moving air or glass. */
+export interface LightField {
+  warp: number;    // displacement of the field (scene units)
+  detail: number;  // 0..1 fine irregularity of intensity
+  speed: number;   // how fast the deformation drifts
 }
 
 export interface Finish {
@@ -146,6 +156,9 @@ export interface Finish {
   saturation: number;
   vignette: number;
   grain: number;
+  /** 1 = blend light in linear space (physically soft, default) · 0 = in display space like most Shadertoy
+   *  shaders (deeper darks, tighter glows). Any value in between mixes both. */
+  linear: number;
 }
 
 export interface Scene {
@@ -156,9 +169,12 @@ export interface Scene {
   radius: number;     // corner radius in CSS px for previews and embeds
   background: Background;
   lights: Light[];
+  field: LightField;
   groups: Group[];
   layers: Layer[];
   anims: Record<string, Anim>;
+  /** where the scene came from: generator seed/archetype, the seed it was mutated from */
+  meta?: { seed?: string; archetype?: string; parent?: string };
   finish: Finish;
 }
 
@@ -174,6 +190,8 @@ export const defaultFusion = (): Fusion => ({ copies: false, with: null, smooth:
 /** Bring scenes saved by older versions up to date (adds missing fields, never removes). */
 export function migrate(s: Scene): Scene {
   s.lights ??= [];
+  for (const l of s.lights) l.role ??= 'both';
+  s.field = Object.assign({ warp: 0, detail: 0, speed: 1 }, s.field as Partial<LightField> | undefined);
   s.groups ??= [];
   s.anims ??= {};
   for (const l of s.layers) {
@@ -184,6 +202,7 @@ export function migrate(s: Scene): Scene {
     if (l.group === undefined) l.group = null;
     if (l.group && !s.groups.some(g => g.id === l.group)) l.group = null;
   }
+  s.finish.linear ??= 1;
   for (const a of Object.values(s.anims)) { a.ease ??= 'linear'; a.hold ??= 0; } // v0.3 anims were linear
   return s;
 }

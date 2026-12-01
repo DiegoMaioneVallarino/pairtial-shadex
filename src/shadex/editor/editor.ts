@@ -8,12 +8,14 @@ import { PRESETS, PRESET_LABELS, makeLayer, makeLight, makeGroup } from '../core
 import { ShadexRenderer } from '../core/runtime';
 import { animValue } from '../core/compiler';
 import { toEmbed, toJSON, toShadertoy, encodeScene, decodeScene, validateScene } from '../core/export';
+import { generate, mutate, newSeed, ARCHETYPES, type Archetype } from '../core/generate';
+import { detectStore, saveFile, type LibraryStore, type LibraryItem } from './library';
 
-type Sel = { kind: 'layer'; id: string } | { kind: 'light'; id: string } | { kind: 'group'; id: string } | { kind: 'background' } | { kind: 'finish' };
+type Sel = { kind: 'layer'; id: string } | { kind: 'light'; id: string } | { kind: 'group'; id: string } | { kind: 'background' } | { kind: 'finish' } | { kind: 'field' };
 type Attrs = Record<string, unknown> & { class?: string; style?: string };
 type Binding = { input: HTMLInputElement; num: HTMLInputElement; get: () => number; path?: string; fmt: (v: number) => string; paint: (v: number) => void };
 
-const STORE_KEY = 'shadex:scene:v0.4';
+const STORE_KEY = 'shadex:scene:v0.5';
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = {}, ...kids: (Node | string | null | false | undefined)[]): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
@@ -44,6 +46,7 @@ const ICON = {
   spark: '<svg viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/></svg>',
   export: '<svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>',
   import: '<svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg>',
+  field: '<svg viewBox="0 0 24 24"><path d="M3 8c3-3 6 3 9 0s6 3 9 0M3 13c3-3 6 3 9 0s6 3 9 0M3 18c3-3 6 3 9 0s6 3 9 0"/></svg>',
   bg: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="9" cy="10" r="3"/><circle cx="15" cy="15" r="4"/></svg>',
   finish: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z"/></svg>',
   ribbon: '<svg viewBox="0 0 24 24"><path d="M2 15c4-8 8 4 12-4s6-2 8-3"/><path d="M2 19c4-8 8 4 12-4s6-2 8-3"/></svg>',
@@ -54,6 +57,11 @@ const ICON = {
   box: '<svg viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="3"/></svg>',
   polygon: '<svg viewBox="0 0 24 24"><path d="M12 3l8 9-8 9-8-9z"/></svg>',
   light: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>',
+  wand: '<svg viewBox="0 0 24 24"><path d="M4 20 15 9"/><path d="M14 4v3M19 9h-3M17.5 5.5l-2 2M18 14v2M20 15h-4M8 4v2M9 5H7"/></svg>',
+  grid: '<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg>',
+  library: '<svg viewBox="0 0 24 24"><path d="M5 4h3v16H5zM10 4h3v16h-3z"/><path d="m15.5 5 3-.8 3.6 15.4-3 .8z"/></svg>',
+  save: '<svg viewBox="0 0 24 24"><path d="M6 3h10l4 4v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M8 3v5h7V3M8 21v-6h8v6"/></svg>',
+  heart: '<svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-9-9.2C1.6 7.3 4 4 7.3 4c2 0 3.6 1.1 4.7 2.7C13.1 5.1 14.7 4 16.7 4 20 4 22.4 7.3 21 10.8 19 15.6 12 20 12 20z"/></svg>',
   symbol: '<svg viewBox="0 0 24 24"><path d="M12 3l3 6 6 .8-4.5 4.2 1.1 6L12 17l-5.6 3 1.1-6L3 9.8 9 9z"/></svg>',
   sweep: '<svg viewBox="0 0 24 24"><path d="M4 20L20 4"/><path d="M2 13l7-7M11 22l7-7" opacity=".4"/><path d="M15 3l1 2.5L18.5 6.5 16 7.5 15 10 14 7.5 11.5 6.5 14 5.5z"/></svg>',
   linear: '<svg viewBox="0 0 24 24"><path d="M3 17L21 7"/><path d="M3 12L15 5.5M9 18.5 21 12" opacity=".45"/></svg>',
@@ -81,6 +89,8 @@ export interface EditorOptions {
   /** start scene; otherwise URL hash → saved draft → Silvana preset */
   scene?: Scene;
   onChange?: (scene: Scene) => void;
+  /** where the library lives; detected automatically when omitted */
+  store?: LibraryStore;
 }
 
 export class ShadexEditor {
@@ -108,6 +118,7 @@ export class ShadexEditor {
   private lightLayer!: HTMLElement;
   private errorEl!: HTMLElement;
   private fpsEl!: HTMLElement;
+  private diagEl!: HTMLElement;
   private nameInput!: HTMLInputElement;
   private presetSelect!: HTMLSelectElement;
   private aspectSelect!: HTMLSelectElement;
@@ -115,6 +126,13 @@ export class ShadexEditor {
   private toastEl!: HTMLElement;
   private ro: ResizeObserver | null = null;
   private saveTimer = 0;
+  private store: LibraryStore | null = null;
+  private storeP: Promise<LibraryStore> | null = null;
+  private libId: string | null = null;
+  private libCache = new Map<string, LibraryItem>();
+  private thumbCanvas: HTMLCanvasElement | null = null;
+  private thumbR: ShadexRenderer | null = null;
+  private explore: { scenes: Scene[]; thumbs: string[]; arch: Archetype | 'any'; strength: number } = { scenes: [], thumbs: [], arch: 'any', strength: 0.3 };
 
   constructor(host: HTMLElement, private opts: EditorOptions = {}) {
     this.scene = opts.scene ?? this.initialScene();
@@ -146,8 +164,9 @@ export class ShadexEditor {
 
   getScene(): Scene { return clone(this.scene); }
 
-  setScene(s: Scene, record = true) {
+  setScene(s: Scene, record = true, libId: string | null = null) {
     if (record) this.record();
+    this.libId = libId;
     this.scene = clone(s);
     const top = this.scene.layers[this.scene.layers.length - 1];
     this.sel = top ? { kind: 'layer', id: top.id } : { kind: 'background' };
@@ -159,11 +178,13 @@ export class ShadexEditor {
   private initialScene(): Scene {
     const m = /[#&]s=([A-Za-z0-9_-]+)/.exec(location.hash);
     if (m) { const s = decodeScene(m[1]); if (s) return s; }
+    const preset = new URLSearchParams(location.search).get('preset');
+    if (preset && PRESETS[preset]) return PRESETS[preset]();
     try {
       const saved = localStorage.getItem(STORE_KEY);
       if (saved) { const s = validateScene(JSON.parse(saved)); if (s) return s; }
     } catch { /* storage unavailable */ }
-    return PRESETS.liquido();
+    return PRESETS.esfera();
   }
 
   private record() {
@@ -255,6 +276,7 @@ export class ShadexEditor {
 
     this.playBtn = h('button', { class: 'sx-btn sx-btn--icon', title: 'Reproducir / pausar (espacio)', onclick: () => this.togglePlay() }, icon('pause'));
     this.fpsEl = h('span', { class: 'sx-fps' }, '— fps');
+    this.diagEl = h('span', { class: 'sx-diag', title: 'Vectores de uniforms usados / máximo de esta GPU · tiempo de la última compilación' }, '');
 
     const header = h('header', { class: 'sx-header' },
       h('div', { class: 'sx-brand' }, h('span', { class: 'sx-logo' }), h('strong', {}, 'Shadex'), h('span', { class: 'sx-tag' }, 'editor 0.1')),
@@ -262,8 +284,14 @@ export class ShadexEditor {
       h('div', { class: 'sx-header__right' },
         h('button', { class: 'sx-btn sx-btn--icon', title: 'Deshacer (Ctrl+Z)', onclick: () => this.undo() }, icon('undo')),
         h('button', { class: 'sx-btn sx-btn--icon', title: 'Rehacer (Ctrl+Shift+Z)', onclick: () => this.redo() }, icon('redo')),
-        h('button', { class: 'sx-btn', title: 'Pequeña variación de la capa seleccionada', onclick: () => this.vary() }, icon('spark'), h('span', {}, 'Variar')),
-        h('button', { class: 'sx-btn', title: 'Importar JSON', onclick: () => this.openImport() }, icon('import'), h('span', {}, 'Importar')),
+        h('span', { class: 'sx-hsep' }),
+        h('button', { class: 'sx-btn', title: 'Escena nueva, aleatoria pero coherente', onclick: () => this.generateNew() }, icon('wand'), h('span', {}, 'Generar')),
+        h('button', { class: 'sx-btn', title: 'Explorar: seis propuestas y sus variaciones', onclick: () => this.openExplore() }, icon('grid'), h('span', {}, 'Explorar')),
+        h('button', { class: 'sx-btn sx-btn--icon', title: 'Pequeña variación de la capa seleccionada', onclick: () => this.vary() }, icon('spark')),
+        h('span', { class: 'sx-hsep' }),
+        h('button', { class: 'sx-btn', title: 'Biblioteca de escenas guardadas', onclick: () => this.openLibrary() }, icon('library'), h('span', {}, 'Biblioteca')),
+        h('button', { class: 'sx-btn', title: 'Guardar en la biblioteca (Ctrl+S)', onclick: () => this.saveToLibrary() }, icon('save'), h('span', {}, 'Guardar')),
+        h('button', { class: 'sx-btn sx-btn--icon', title: 'Importar JSON', onclick: () => this.openImport() }, icon('import')),
         h('button', { class: 'sx-btn sx-btn--primary', onclick: () => this.openExport() }, icon('export'), h('span', {}, 'Exportar')),
       ));
 
@@ -299,6 +327,7 @@ export class ShadexEditor {
         this.playBtn, this.aspectSelect, pageBtn,
         h('label', { class: 'sx-res' }, h('span', { class: 'sx-dim' }, 'Resolución'), res, resLabel),
         h('span', { class: 'sx-hint' }, 'Arrastra para mover · rueda para escalar'),
+        this.diagEl,
         this.fpsEl));
 
     this.inspectorEl = h('aside', { class: 'sx-panel sx-panel--right' });
@@ -432,6 +461,9 @@ export class ShadexEditor {
     this.frames++;
     if (now - this.fpsT > 500) {
       this.fpsEl.textContent = `${Math.round(this.frames * 1000 / (now - this.fpsT))} fps`;
+      const st = this.renderer.stats;
+      this.diagEl.textContent = st.maxVectors ? `${st.vectors}/${st.maxVectors} vec · ${st.compileMs} ms` : '';
+      this.diagEl.classList.toggle('is-warn', st.vectors > st.maxVectors * 0.8 || st.compileMs > 1500);
       this.frames = 0;
       this.fpsT = now;
     }
@@ -454,6 +486,7 @@ export class ShadexEditor {
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) this.redo(); else this.undo(); return; }
     if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); this.redo(); return; }
+    if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); void this.saveToLibrary(); return; }
     if (typing) return;
     if (e.key === ' ') { e.preventDefault(); this.togglePlay(); }
     if ((e.key === 'Delete' || e.key === 'Backspace') && this.layer) { e.preventDefault(); this.removeLayer(this.layer.id); }
@@ -617,7 +650,7 @@ export class ShadexEditor {
       const ico = icon(li.kind === 'radial' ? 'light' : li.kind === 'sweep' ? 'sweep' : 'linear', 'sx-ico--shape sx-ico--light');
       ico.style.setProperty('--c', li.color);
       return row({ kind: 'light', id: li.id }, ico, li.name,
-        li.kind === 'sweep' ? 'Barrido' : `${li.kind === 'linear' ? 'Franja' : 'Radial'}${li.orbit > 0.001 ? ' · en órbita' : ''}`,
+        `${li.kind === 'sweep' ? 'Barrido' : li.kind === 'linear' ? 'Franja' : 'Radial'}${li.role === 'edge' ? ' · solo borde' : li.role === 'surface' ? ' · foco interior' : ''}${li.orbit > 0.001 && li.kind !== 'sweep' ? ' · en órbita' : ''}`,
         h('div', { class: 'sx-layer__actions' },
           act('copy', 'Duplicar', () => this.duplicateLight(li.id)),
           act('trash', 'Eliminar', () => this.removeLight(li.id)), vis), !li.enabled);
@@ -639,6 +672,7 @@ export class ShadexEditor {
           h('button', { class: 'sx-chip', title: 'Barrido: destello que cruza la escena y espera', onclick: () => this.addLight('sweep') }, icon('plus'), 'Barrido'))),
       ...lightRows,
       ...(lightRows.length ? [] : [h('p', { class: 'sx-empty' }, 'Sin luces. Las formas con material “Luz espacial” las necesitan para cobrar volumen.')]),
+      row({ kind: 'field' }, icon('field', 'sx-ico--shape'), 'Campo de luz', this.scene.field.warp > 0 || this.scene.field.detail > 0 ? 'Orgánico' : 'Limpio', null),
       h('div', { class: 'sx-sep' }),
       row({ kind: 'background' }, icon('bg', 'sx-ico--shape'), 'Fondo', 'Degradado de malla', null),
       row({ kind: 'finish' }, icon('finish', 'sx-ico--shape'), 'Acabado', 'Color, grano, viñeta, velocidad', null),
@@ -758,6 +792,7 @@ export class ShadexEditor {
     const sel = this.sel;
     if (sel.kind === 'background') return this.inspectorEl.replaceChildren(...this.backgroundInspector());
     if (sel.kind === 'finish') return this.inspectorEl.replaceChildren(...this.finishInspector());
+    if (sel.kind === 'field') return this.inspectorEl.replaceChildren(...this.fieldInspector());
     if (sel.kind === 'light') { const li = this.light; if (li) return this.inspectorEl.replaceChildren(...this.lightInspector(li)); }
     if (sel.kind === 'group') { const g = this.group; if (g) return this.inspectorEl.replaceChildren(...this.groupInspector(g)); }
     const l = this.layer;
@@ -919,6 +954,7 @@ export class ShadexEditor {
           this.renderLayers(); this.renderInspector(); this.updateMarker();
         }),
         sw ? h('p', { class: 'sx-hintline' }, 'Cruza la escena con una curva Apple, aparece y se desvanece, y espera hasta el siguiente barrido. Brilla sobre luz espacial, seda y vidrio.') : null,
+        this.select<Light['role']>('Afecta a', [['both', 'Borde y superficie'], ['edge', 'Solo el borde y sus resplandores'], ['surface', 'Solo el interior (foco de color)']], () => li.role ?? 'both', v => { li.role = v; this.renderLayers(); }),
         h('div', { class: 'sx-field' }, h('label', { class: 'sx-field__label' }, 'Color'), this.color('Color', () => li.color, v => { li.color = v; moved(); })),
         this.slider({ label: 'Intensidad', min: 0, max: 4, step: 0.01, default: 1.2 }, () => li.intensity, v => { li.intensity = v; }, `${li.id}.intensity`),
         this.slider({ label: li.kind === 'radial' ? 'Radio' : sw ? 'Ancho del destello' : 'Grosor de la franja', min: sw ? 0.005 : 0.02, max: 1.5, step: 0.005, default: 0.45 }, () => li.radius, v => { li.radius = v; }, `${li.id}.radius`),
@@ -932,6 +968,18 @@ export class ShadexEditor {
         this.slider({ label: sw ? 'Recorrido (desde el centro)' : 'Radio de órbita', min: 0, max: sw ? 2 : 0.8, step: 0.005, default: sw ? 0.9 : 0.12 }, () => li.orbit, v => { li.orbit = v; moved(); }, `${li.id}.orbit`),
         this.slider({ label: sw ? 'Barridos por segundo' : 'Velocidad de órbita', min: sw ? 0.01 : -2, max: 2, step: 0.01, default: sw ? 0.22 : 0.35 }, () => li.speed, v => { li.speed = v; }, `${li.id}.speed`),
         this.slider({ label: 'Desfase', min: 0, max: 6.283, step: 0.01, default: 0 }, () => li.phase, v => { li.phase = v; }, `${li.id}.phase`)),
+    ];
+  }
+
+  private fieldInspector(): HTMLElement[] {
+    const fl = this.scene.field;
+    return [
+      h('div', { class: 'sx-inspector__head' }, icon('field', 'sx-ico--shape sx-ico--lg'), h('strong', { class: 'sx-title' }, 'Campo de luz')),
+      h('p', { class: 'sx-hintline' }, 'Todas las luces se leen a través de este campo. Deformarlo un poco hace que los focos dejen de ser elipses perfectas y respiren, como luz vista a través de vidrio o aire en movimiento.'),
+      this.section('Campo', true, null,
+        this.slider({ label: 'Deformación', min: 0, max: 0.15, step: 0.001, default: 0 }, () => fl.warp, v => { fl.warp = v; this.renderLayers(); }, 'field.warp'),
+        this.slider({ label: 'Detalle', min: 0, max: 1, step: 0.01, default: 0 }, () => fl.detail, v => { fl.detail = v; }, 'field.detail'),
+        this.slider({ label: 'Velocidad de la deriva', min: 0, max: 3, step: 0.01, default: 1 }, () => fl.speed, v => { fl.speed = v; }, 'field.speed')),
     ];
   }
 
@@ -962,7 +1010,9 @@ export class ShadexEditor {
         this.slider({ label: 'Exposición', min: 0.2, max: 3, step: 0.01, default: 1 }, () => f.exposure, v => { f.exposure = v; }, 'finish.exposure'),
         this.slider({ label: 'Suavizar brillos', min: 0, max: 1, step: 0.01, default: 0.8 }, () => f.tonemap, v => { f.tonemap = v; }, 'finish.tonemap'),
         this.slider({ label: 'Contraste', min: 0.5, max: 1.6, step: 0.01, default: 1.04 }, () => f.contrast, v => { f.contrast = v; }, 'finish.contrast'),
-        this.slider({ label: 'Saturación', min: 0, max: 2, step: 0.01, default: 1.05 }, () => f.saturation, v => { f.saturation = v; }, 'finish.saturation')),
+        this.slider({ label: 'Saturación', min: 0, max: 2, step: 0.01, default: 1.05 }, () => f.saturation, v => { f.saturation = v; }, 'finish.saturation'),
+        this.slider({ label: 'Mezcla de luz (0 pantalla · 1 lineal)', min: 0, max: 1, step: 0.01, default: 1 }, () => f.linear ?? 1, v => { f.linear = v; }, 'finish.linear'),
+        h('p', { class: 'sx-hintline' }, 'Lineal: luz física, resplandores amplios y suaves. Pantalla: como la mayoría de shaders de Shadertoy, negros más profundos y resplandores más contenidos.')),
       this.section('Textura', true, null,
         this.slider({ label: 'Viñeta', min: 0, max: 1, step: 0.01, default: 0.18 }, () => f.vignette, v => { f.vignette = v; }, 'finish.vignette'),
         this.slider({ label: 'Grano', min: 0, max: 1, step: 0.01, default: 0.22 }, () => f.grain, v => { f.grain = v; }, 'finish.grain')),
@@ -1011,10 +1061,10 @@ export class ShadexEditor {
   }
 
   /* import / export -------------------------------------------------------------------------- */
-  private modal(title: string, body: HTMLElement[], foot: HTMLElement[]) {
+  private modal(title: string, body: HTMLElement[], foot: HTMLElement[], wide = false) {
     const close = () => wrap.remove();
     const wrap = h('div', { class: 'sx-modal', onclick: (e: Event) => { if (e.target === wrap) close(); } },
-      h('div', { class: 'sx-modal__box', role: 'dialog', 'aria-label': title },
+      h('div', { class: `sx-modal__box${wide ? ' sx-modal__box--wide' : ''}`, role: 'dialog', 'aria-label': title },
         h('div', { class: 'sx-modal__head' }, h('strong', {}, title), h('button', { class: 'sx-iconbtn', title: 'Cerrar', onclick: close }, '✕')),
         ...body,
         h('div', { class: 'sx-modal__foot' }, ...foot)));
@@ -1027,11 +1077,12 @@ export class ShadexEditor {
     const share = () => `${location.href.split('#')[0]}#s=${encodeScene(this.scene)}`;
     const tabs: [string, string, () => string, string][] = [
       ['embed', 'Insertar en web', () => toEmbed(this.scene), 'Pega este bloque en cualquier HTML. No necesita instalar nada: se pausa fuera de pantalla y respeta “reducir movimiento”.'],
+      ['page', 'Página con varias piezas', () => this.pageSnippet(), 'Para una página con varias piezas (como los heros de Pairtial): todas comparten un solo contexto WebGL. Necesita shadex-page.js; repite el div y añade cada escena con su nombre.'],
       ['glsl', 'Shadertoy', () => toShadertoy(this.scene), 'Pega en la pestaña “Image” de Shadertoy. Es el mismo shader que ves aquí, con los valores fijados.'],
       ['json', 'JSON', () => toJSON(this.scene), 'La pieza en formato Shadex 0.1. Puedes volver a importarla o versionarla en tu repositorio.'],
       ['link', 'Enlace', share, 'Quien abra este enlace verá la pieza en el editor, lista para modificar. No se guarda nada en ningún servidor.'],
     ];
-    const ext: Record<string, string> = { embed: 'html', glsl: 'glsl', json: 'json', link: 'txt' };
+    const ext: Record<string, string> = { embed: 'html', page: 'html', glsl: 'glsl.txt', json: 'json', link: 'txt' };
     let current = tabs[0];
     const area = h('textarea', { class: 'sx-code', readOnly: true, spellcheck: false }) as HTMLTextAreaElement;
     const note = h('p', { class: 'sx-hintline' });
@@ -1047,15 +1098,240 @@ export class ShadexEditor {
     tabs.forEach(t => tabBar.append(h('button', { class: 'sx-tab', 'data-k': t[0], onclick: () => show(t) }, t[1])));
     const copy = h('button', { class: 'sx-btn sx-btn--primary', onclick: () => this.copy(area) }, 'Copiar');
     const download = h('button', {
-      class: 'sx-btn', onclick: () => {
+      class: 'sx-btn', onclick: async () => {
         const slug = this.scene.name.toLowerCase().normalize('NFD').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '') || 'shadex';
-        const a = h('a', { href: URL.createObjectURL(new Blob([area.value], { type: 'text/plain' })), download: `${slug}.${ext[current[0]]}` });
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        const r = await saveFile(`${slug}.${ext[current[0]]}`, area.value);
+        if (r === 'unavailable') this.toast('No se puede descargar aquí: usa Copiar');
       },
     }, 'Descargar');
     this.modal('Exportar', [tabBar, note, area], [size, h('span', { class: 'sx-grow' }), download, copy]);
     show(tabs[0]);
+  }
+
+  /* generation & exploration --------------------------------------------------------------- */
+  private generateNew(arch?: Archetype) {
+    const s = generate(newSeed(), arch);
+    this.setScene(s);
+    this.toast(`${ARCHETYPES.find(a => a.id === s.meta?.archetype)?.label ?? 'Escena'} · semilla ${s.meta?.seed}`);
+  }
+
+  /** small still of any scene, from a second (hidden) renderer */
+  private renderThumb(scene: Scene, t = 3.2): string {
+    if (!this.thumbCanvas) {
+      this.thumbCanvas = document.createElement('canvas');
+      try { this.thumbR = new ShadexRenderer(this.thumbCanvas); } catch { this.thumbR = null; }
+    }
+    const r = this.thumbR;
+    if (!r) return '';
+    this.thumbCanvas.height = 200;
+    this.thumbCanvas.width = Math.round(Math.min(360, Math.max(120, 200 * scene.aspect)));
+    r.sync(scene);
+    if (r.lastError) return '';
+    r.draw(scene, t);
+    return this.thumbCanvas.toDataURL('image/jpeg', 0.8);
+  }
+
+  /** still of the scene as it is on screen right now */
+  private captureThumb(): string {
+    if (!this.renderer) return '';
+    this.renderer.draw(this.scene, this.time);
+    const w = 320, hh = Math.round(320 / this.scene.aspect);
+    const c = document.createElement('canvas');
+    c.width = w; c.height = hh;
+    c.getContext('2d')!.drawImage(this.canvas, 0, 0, w, hh);
+    return c.toDataURL('image/jpeg', 0.8);
+  }
+
+  private openExplore() {
+    const st = this.explore;
+    const grid = h('div', { class: 'sx-xgrid' });
+    let close: () => void = () => {};
+    let run = 0;
+    const fill = async (makers: (() => Scene)[]) => {
+      const id = ++run;
+      st.scenes = []; st.thumbs = [];
+      const slots = makers.map(() => h('div', { class: 'sx-xcard is-loading' }, h('div', { class: 'sx-xthumb' })));
+      grid.replaceChildren(...slots);
+      for (let i = 0; i < makers.length; i++) {
+        await new Promise(r => setTimeout(r, 16)); // keep the page responsive between compiles
+        if (id !== run || !grid.isConnected) return;
+        const sc = makers[i]();
+        const th = this.renderThumb(sc);
+        st.scenes[i] = sc; st.thumbs[i] = th;
+        slots[i].replaceWith(card(sc, th));
+      }
+    };
+    const card = (sc: Scene, th: string) => {
+      const img = th ? h('img', { src: th, alt: '' }) : h('div', { class: 'sx-xthumb sx-xthumb--err' }, 'No compiló');
+      return h('div', { class: 'sx-xcard' },
+        h('button', { class: 'sx-xthumb-btn', title: 'Usar esta escena', onclick: () => { this.setScene(sc); close(); this.toast('Escena cargada: ajústala o guárdala'); } }, img),
+        h('div', { class: 'sx-xmeta' }, h('span', { class: 'sx-xname' }, sc.name)),
+        h('div', { class: 'sx-xactions' },
+          h('button', { class: 'sx-chip', onclick: () => { this.setScene(sc); close(); } }, 'Usar'),
+          h('button', { class: 'sx-chip', title: 'Seis variaciones de esta', onclick: () => fill(Array.from({ length: 6 }, () => () => mutate(sc, newSeed(), st.strength))) }, icon('spark'), 'Variar esta'),
+          h('button', { class: 'sx-chip', title: 'Guardar en la biblioteca', onclick: (e: Event) => { void this.saveScene(sc, th); (e.currentTarget as HTMLElement).classList.add('is-on'); } }, icon('heart'))));
+    };
+    const arch = h('select', { class: 'sx-select' }, h('option', { value: 'any' }, 'Cualquier estilo'), ...ARCHETYPES.map(a => h('option', { value: a.id }, a.label))) as HTMLSelectElement;
+    arch.value = st.arch;
+    arch.addEventListener('change', () => { st.arch = arch.value as Archetype | 'any'; });
+    const strength = h('select', { class: 'sx-select', title: 'Cuánto se alejan las variaciones' }, h('option', { value: '0.15' }, 'Variación sutil'), h('option', { value: '0.3' }, 'Variación media'), h('option', { value: '0.5' }, 'Variación fuerte')) as HTMLSelectElement;
+    strength.value = String(st.strength);
+    strength.addEventListener('change', () => { st.strength = parseFloat(strength.value); });
+    const gen = () => fill(Array.from({ length: 6 }, () => () => generate(newSeed(), st.arch === 'any' ? undefined : st.arch)));
+    const bar = h('div', { class: 'sx-xbar' }, arch,
+      h('button', { class: 'sx-btn sx-btn--primary', onclick: gen }, icon('wand'), h('span', {}, 'Generar 6')),
+      h('span', { class: 'sx-grow' }), strength,
+      h('button', { class: 'sx-btn', onclick: () => fill(Array.from({ length: 6 }, () => () => mutate(this.scene, newSeed(), st.strength))) }, icon('spark'), h('span', {}, 'Variar la escena actual')));
+    close = this.modal('Explorar', [
+      h('p', { class: 'sx-hintline' }, 'Cada propuesta parte de un estilo y de reglas de color, composición y ritmo, así que es aleatoria pero coherente. “Variar esta” la usa como punto de partida para seis más: elige, varía, repite.'),
+      bar, grid], [h('span', { class: 'sx-dim' }, 'La semilla en el nombre reproduce la escena exacta.')], true);
+    if (st.scenes.length) grid.replaceChildren(...st.scenes.map((sc, i) => card(sc, st.thumbs[i])));
+    else void gen();
+  }
+
+  /* library ---------------------------------------------------------------------------------- */
+  private getStore(): Promise<LibraryStore> {
+    if (this.store) return Promise.resolve(this.store);
+    this.storeP ??= (this.opts.store ? Promise.resolve(this.opts.store) : detectStore()).then(s => (this.store = s));
+    return this.storeP;
+  }
+
+  private async saveScene(scene: Scene, thumb: string, existing?: LibraryItem): Promise<LibraryItem | null> {
+    const store = await this.getStore();
+    const now = Date.now();
+    const item: LibraryItem = existing
+      ? { ...existing, name: scene.name, scene: clone(scene), thumb: thumb || existing.thumb, updated: now }
+      : { id: newId(), name: scene.name, scene: clone(scene), thumb, created: now, updated: now, favorite: false, tags: scene.meta?.archetype ? [scene.meta.archetype] : [] };
+    try {
+      await store.put(item);
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      this.toast(code === 'quota_exceeded' ? 'La biblioteca está llena: borra algunas escenas' : 'No se pudo guardar. Inténtalo de nuevo.');
+      return null;
+    }
+    this.libCache.set(item.id, item);
+    this.toast(store.kind === 'memory' ? 'Guardado solo en esta sesión' : 'Guardado en tu biblioteca');
+    return item;
+  }
+
+  private async saveToLibrary() {
+    const existing = this.libId ? this.libCache.get(this.libId) : undefined;
+    const item = await this.saveScene(this.scene, this.captureThumb(), existing);
+    if (item) this.libId = item.id;
+  }
+
+  private async openLibrary() {
+    const status = h('p', { class: 'sx-hintline' }, 'Cargando tu biblioteca…');
+    const grid = h('div', { class: 'sx-xgrid sx-xgrid--lib' });
+    const search = h('input', { class: 'sx-search', type: 'search', placeholder: 'Buscar por nombre o estilo…', 'aria-label': 'Buscar' }) as HTMLInputElement;
+    const favBtn = h('button', { class: 'sx-chip', 'aria-pressed': 'false' }, icon('heart'), 'Favoritas') as HTMLButtonElement;
+    let items: LibraryItem[] = [];
+    let onlyFav = false;
+    let close: () => void = () => {};
+    const fmt = new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const render = () => {
+      const q = search.value.trim().toLowerCase();
+      const shown = items
+        .filter(i => !onlyFav || i.favorite)
+        .filter(i => !q || i.name.toLowerCase().includes(q) || i.tags.some(t => t.includes(q)))
+        .sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.updated - a.updated);
+      grid.replaceChildren(...shown.map(card));
+      if (!items.length) grid.replaceChildren(h('p', { class: 'sx-empty' }, 'Tu biblioteca está vacía. Guarda la escena actual o usa ♥ en Explorar.'));
+      else if (!shown.length) grid.replaceChildren(h('p', { class: 'sx-empty' }, 'Nada coincide con la búsqueda.'));
+    };
+    const persist = async (it: LibraryItem) => {
+      try { await (await this.getStore()).put(it); this.libCache.set(it.id, it); } catch { this.toast('No se pudo guardar el cambio'); }
+    };
+    const card = (it: LibraryItem) => {
+      const name = h('span', { class: 'sx-xname', title: 'Doble clic para renombrar' }, it.name);
+      name.addEventListener('dblclick', () => {
+        const inp = h('input', { class: 'sx-title-input', value: it.name }) as HTMLInputElement;
+        name.replaceWith(inp); inp.focus(); inp.select();
+        const done = () => { const v = inp.value.trim(); if (v && v !== it.name) { it.name = v; it.scene.name = v; it.updated = Date.now(); void persist(it); } render(); };
+        inp.addEventListener('blur', done);
+        inp.addEventListener('keydown', e => { if (e.key === 'Enter') inp.blur(); if (e.key === 'Escape') { inp.value = it.name; inp.blur(); } });
+      });
+      const fav = h('button', { class: `sx-chip${it.favorite ? ' is-on' : ''}`, title: it.favorite ? 'Quitar de favoritas' : 'Marcar como favorita', onclick: () => { it.favorite = !it.favorite; void persist(it); render(); } }, icon('heart'));
+      let armed = false;
+      const del = h('button', { class: 'sx-chip', title: 'Eliminar', onclick: async () => {
+        if (!armed) { armed = true; del.textContent = '¿Eliminar?'; del.classList.add('is-danger'); setTimeout(() => { armed = false; del.replaceChildren(icon('trash')); del.classList.remove('is-danger'); }, 2500); return; }
+        try { await (await this.getStore()).remove(it.id); } catch { this.toast('No se pudo eliminar'); return; }
+        items = items.filter(x => x.id !== it.id); this.libCache.delete(it.id); if (this.libId === it.id) this.libId = null; render();
+      } }, icon('trash')) as HTMLButtonElement;
+      const open = () => { this.setScene(it.scene, true, it.id); close(); this.toast(`Abierta: ${it.name}`); };
+      return h('div', { class: `sx-xcard${this.libId === it.id ? ' is-current' : ''}` },
+        h('button', { class: 'sx-xthumb-btn', title: 'Abrir', onclick: open }, it.thumb ? h('img', { src: it.thumb, alt: '' }) : h('div', { class: 'sx-xthumb' })),
+        h('div', { class: 'sx-xmeta' }, name, h('small', { class: 'sx-dim' }, fmt.format(it.updated))),
+        h('div', { class: 'sx-xactions' }, h('button', { class: 'sx-chip', onclick: open }, 'Abrir'), fav, del));
+    };
+    search.addEventListener('input', render);
+    favBtn.addEventListener('click', () => { onlyFav = !onlyFav; favBtn.setAttribute('aria-pressed', String(onlyFav)); favBtn.classList.toggle('is-on', onlyFav); render(); });
+    const exportBtn = h('button', { class: 'sx-btn', onclick: async () => {
+      const r = await saveFile('shadex-biblioteca.json', JSON.stringify({ shadexLibrary: 1, items }, null, 1));
+      if (r === 'unavailable') this.toast('No se puede descargar aquí');
+    } }, 'Exportar biblioteca');
+    const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true }) as HTMLInputElement;
+    file.addEventListener('change', async () => {
+      const f = file.files?.[0];
+      if (!f) return;
+      try {
+        const data = JSON.parse(await f.text());
+        const list: unknown[] = Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : [];
+        const store = await this.getStore();
+        let n = 0;
+        for (const raw of list) {
+          const r = raw as Partial<LibraryItem>;
+          const sc = validateScene(r?.scene);
+          if (!sc) continue;
+          const it: LibraryItem = { id: typeof r.id === 'string' ? r.id : newId(), name: String(r.name ?? sc.name), scene: sc, thumb: typeof r.thumb === 'string' && r.thumb.startsWith('data:image/') ? r.thumb : this.renderThumb(sc), created: Number(r.created) || Date.now(), updated: Date.now(), favorite: !!r.favorite, tags: Array.isArray(r.tags) ? r.tags.map(String) : [] };
+          await store.put(it); n++;
+          items = [...items.filter(x => x.id !== it.id), it];
+        }
+        render();
+        this.toast(n ? `${n} escena${n === 1 ? '' : 's'} importada${n === 1 ? '' : 's'}` : 'El archivo no contiene escenas Shadex');
+      } catch { this.toast('No se pudo leer el archivo'); }
+      file.value = '';
+    });
+    const saveBtn = h('button', { class: 'sx-btn sx-btn--primary', onclick: async () => { await this.saveToLibrary(); const it = this.libId ? this.libCache.get(this.libId) : undefined; if (it) { items = [...items.filter(x => x.id !== it.id), it]; render(); } } }, icon('save'), h('span', {}, 'Guardar escena actual'));
+    close = this.modal('Biblioteca', [status, h('div', { class: 'sx-xbar' }, search, favBtn, h('span', { class: 'sx-grow' }), saveBtn), grid],
+      [exportBtn, h('button', { class: 'sx-btn', onclick: () => file.click() }, 'Importar biblioteca'), file, h('span', { class: 'sx-grow' })], true);
+    const timer = setTimeout(() => { status.textContent = 'La biblioteca tarda en responder… sigue intentándolo.'; }, 10000);
+    try {
+      const store = await this.getStore();
+      items = await store.list();
+      for (const it of items) this.libCache.set(it.id, it);
+      clearTimeout(timer);
+      status.textContent = `${store.label} · ${items.length} escena${items.length === 1 ? '' : 's'}`;
+      status.classList.toggle('is-warn', store.kind === 'memory');
+    } catch {
+      clearTimeout(timer);
+      status.textContent = 'No se pudo abrir la biblioteca. Puedes seguir trabajando y guardar más tarde.';
+    }
+    render();
+  }
+
+  /** snippet for the multi-piece page runtime (one WebGL context for every piece on the page) */
+  private pageSnippet() {
+    const key = this.scene.name.toLowerCase().normalize('NFD').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '') || 'pieza';
+    return `<!-- 1 · el runtime, una vez por página (≈20 KB gzip) -->
+<script src="/shadex-page.js"></script>
+
+<!-- 2 · cada pieza es un elemento con data-shadex; su fondo actual queda como respaldo -->
+<div data-shadex="${key}" style="aspect-ratio:${+this.scene.aspect.toFixed(3)};border-radius:${Math.round(this.scene.radius)}px"></div>
+
+<!-- 3 · registra las escenas por nombre y arranca -->
+<script>
+  const scenes = {
+    "${key}": ${JSON.stringify(this.scene)}
+  };
+  new Shadex.ShadexPage().scan(scenes);
+</script>
+
+<!-- En un proyecto JS/TS:
+  import { ShadexPage } from './shadex/page/page';
+  import ${key.replace(/-(\w)/g, (_, c) => c.toUpperCase())} from './scenes/${key}.json';
+  new ShadexPage().scan({ '${key}': ${key.replace(/-(\w)/g, (_, c) => c.toUpperCase())} });
+-->`;
   }
 
   private openImport() {

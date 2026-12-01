@@ -13,7 +13,12 @@ shadex/
     runtime.ts     renderer WebGL2: recompila solo si cambia la estructura
     export.ts      Shadertoy, JSON, enlace compartible y snippet para insertar
     presets.ts     Fusión líquida, Flor de luz, Esfera de luz, Emblema biselado, Silvana, Hyprant, Paix, Pairtial, Glass, Lazo
+  page/
+    page.ts        runtime de página: varias piezas, un solo contexto WebGL
+    global.ts      build para <script> (public/shadex-page.js → window.Shadex)
+  core/generate.ts   escenas aleatorias coherentes (arquetipos + reglas) y mutaciones, con semilla
   editor/
+    library.ts           biblioteca persistente (Claude db / IndexedDB / memoria) y descargas
     editor.ts            editor sin framework
     editor.css
     ShadexEditorView.tsx envoltorio React
@@ -33,6 +38,31 @@ Las luces (`scene.lights`) viven en la escena, no dentro de una capa. Una forma 
 - **Sombra proyectada**: la misma forma desplazada en dirección contraria al centro de las luces.
 
 Toda forma devuelve `sd` (distancia con signo) y `g` (dirección hacia fuera del contorno) en su `Hit`.
+
+### Resplandor espacial (integral de contorno)
+
+Con **Calidad del resplandor > 0**, los resplandores interior y exterior ya no leen solo el punto de borde más
+cercano: se recorren N puntos a lo largo de **todo** el contorno, cada uno emite según la luz que recibe, y esa
+emisión se esparce por distancia real (núcleo gaussiano). El tramo iluminado del borde ilumina el interior y el
+espacio alrededor como una superficie real: sin cuñas en el centro y con volumen aparente. Es la técnica de
+`reference/spatial-gradient-v2.glsl`, generalizada.
+
+- Formas con contorno paramétrico (`GLSL_PERIM`): círculo, rectángulo, polígono, esfera, gota; también con
+  transformación (se mezclan los dos contornos) y con copias fundidas. Cintas, arcos y partículas usan el modo rápido.
+- Coste: N evaluaciones del campo de luz por píxel cerca de la forma; más allá de 3× el alcance se omite.
+  40 muestras suele bastar; 0 = modo rápido (punto más cercano).
+- El borde tiene rampa de color (sombra → medio → luz según la luz recibida), núcleo blanco y grosor irregular.
+
+### Roles de luz y campo de luz
+
+- `light.role`: `both` (por defecto), `edge` (solo el borde y sus resplandores) o `surface` (solo el interior:
+  focos de color que pintan la superficie, como los degradados interiores de la referencia).
+- `scene.field`: deformación orgánica (`warp`), `detail` y `speed` del campo que leen todas las luces.
+- `finish.linear`: 1 = luz en espacio lineal (suave, por defecto); 0 = en espacio de pantalla como la mayoría de
+  shaders de Shadertoy (negros profundos, resplandores contenidos). Útil para portar looks de Shadertoy.
+
+La plantilla **Esfera Apple** (`PRESETS.esfera`) es el port de la referencia, y el estilo **Orbe** del generador
+produce objetos con esa receta en otras paletas y formas. `?preset=esfera` en la URL abre el editor con ella.
 
 ## Máscaras, símbolos, animación y deformaciones
 
@@ -60,6 +90,54 @@ Hit  shapeX(vec2 p, float i, float t, float px, <parámetros…>);              
 vec4 shadeX(Hit h, vec2 wp, vec2 cw, vec3 pa, vec3 pb, vec3 pc, float t, <parámetros…>); // color premultiplicado
 ```
 
-## Usar una pieza en una web
+## Generar y explorar
 
-En el editor: Exportar → Insertar en web, y pegar el bloque en el HTML. No hace falta instalar nada.
+`generate(seed?, archetype?)` crea una escena aleatoria pero coherente a partir de un **arquetipo**
+(`luz`, `seda`, `vidrio`, `volumen`, `liquido`, `simbolo`, `claro`) y reglas fijas:
+
+- color: un tono base de familias agradables + una armonía (análoga, complementaria dividida, triádica, monocroma); el fondo siempre teñido por la paleta
+- composición: el elemento principal en un tercio; luces y elementos secundarios lo equilibran
+- ritmo: un tempo común escala todas las velocidades y animaciones (curvas Apple/resorte con pausa)
+- materiales solo donde tienen sentido para la forma
+
+La misma semilla da siempre la misma escena (`rng(seed)`), y queda en `scene.meta`.
+`mutate(scene, seed?, amount)` explora alrededor de una escena sin romperla: mueve parámetros dentro de
+sus rangos seguros, gira un poco la paleta, recoloca luces y cambia el tempo; conserva la estructura.
+En el editor: **Generar** (una escena al instante) y **Explorar** (seis propuestas → «Variar esta» → seis más).
+
+## Biblioteca
+
+`detectStore()` elige dónde guardar: en una página publicada en Claude usa el almacenamiento privado del
+usuario (`data/users/<id>/…`, sincronizado entre sus dispositivos); en cualquier otro sitio, IndexedDB;
+si no hay nada disponible, memoria (y lo avisa). Para otro backend, implementa `LibraryStore`
+(`list`, `put`, `remove`) y pásalo como `new ShadexEditor(host, { store })`.
+
+## Usar piezas en una web
+
+**Una sola pieza:** Exportar → *Insertar en web* y pegar el bloque. Autónomo, sin instalar nada.
+
+**Varias piezas en la misma página (heros de Pairtial):** usar el runtime de página, que dibuja todas con
+**un solo contexto WebGL** y copia cada imagen a un canvas 2D dentro de su elemento:
+
+```js
+import { ShadexPage } from './shadex/page/page';
+import silvana from './scenes/silvana.json';   // exportado desde el editor (JSON)
+import glass from './scenes/glass.json';
+
+const page = new ShadexPage({ debug: location.search.includes('shadex-debug') });
+page.scan({ silvana, glass });                 // <div data-shadex="silvana"> … <div data-shadex="glass">
+```
+
+- El fondo actual del elemento (la imagen de hoy) se queda como respaldo hasta que el shader compila, y luego aparece con un fundido.
+- Las piezas fuera de pantalla no se dibujan; la pestaña en segundo plano tampoco.
+- `quality: 'auto'` baja la resolución interna si faltan frames y la recupera despacio (máx. 0.6 en pantallas táctiles, 0.85 en escritorio).
+- Compila en segundo plano cuando la GPU lo permite (`KHR_parallel_shader_compile`).
+- `prefers-reduced-motion` → un solo fotograma fijo.
+- `debug: true` muestra GPU, fps, escala y tiempos de compilación por pieza.
+- Sin bundler: `<script src="/shadex-page.js">` y `new Shadex.ShadexPage().scan(scenes)`; el editor genera el bloque en Exportar → *Página con varias piezas*.
+
+## Límites de GPU
+
+En el editor todos los valores van empacados en dos arreglos de uniforms (`u_pk`, `u_pc`), y la barra inferior
+muestra `vectores usados / máximo de la GPU · ms de compilación`. En la página y en las exportaciones los
+valores van fijados en el shader, así que no consumen uniforms.

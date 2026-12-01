@@ -34,7 +34,7 @@ export function makeLight(o: Partial<Light> = {}): Light {
   return {
     id: newId(), name: 'Luz', enabled: true, kind: 'radial',
     x: 0.3, y: 0.3, radius: 0.45, aspect: 1, rotation: 0, intensity: 1.2, color: '#bfe9ff',
-    height: 0.35, orbit: 0.12, speed: 0.35, phase: 0, ...o,
+    height: 0.35, orbit: 0.12, speed: 0.35, phase: 0, role: 'both', ...o,
   };
 }
 
@@ -45,12 +45,39 @@ export function makeGroup(o: Partial<Group> = {}): Group {
 const pt = (x: number, y: number, radius: number, color: Hex): MeshPoint => ({ x, y, radius, color });
 const off = pt(0, 0, 0, '#000000');
 const finish = (f: Partial<Finish> = {}): Finish => ({
-  exposure: 1, tonemap: 0.8, contrast: 1.04, saturation: 1.05, vignette: 0.18, grain: 0.22, ...f,
+  exposure: 1, tonemap: 0.8, contrast: 1.04, saturation: 1.05, vignette: 0.18, grain: 0.22, linear: 1, ...f,
 });
 const scene = (name: string, aspect: number, bg: Scene['background'], layers: Layer[], f?: Partial<Finish>, speed = 1, lights: Light[] = []): Scene =>
-  ({ shadex: '0.1', name, speed, aspect, radius: 22, background: bg, lights, groups: [], layers, anims: {}, finish: finish(f) });
+  ({ shadex: '0.1', name, speed, aspect, radius: 22, background: bg, lights, field: { warp: 0, detail: 0, speed: 1 }, groups: [], layers, anims: {}, finish: finish(f) });
 
 export const PRESETS: Record<string, () => Scene> = {
+  /** Port of the reference "Spatial Gradient V2" sphere: px → scene units (÷411), same foci, warp and glows */
+  esfera: () => {
+    const PX = 1 / 411, K = 1.2383 * PX; // their exp(-1.5q²) ↔ our exp(-2.3e)
+    const focus = (name: string, x: number, y: number, sx: number, sy: number, rot: number, int: number, color: string, role: 'edge' | 'surface' | 'both', orbit = 0, speed = 0) =>
+      makeLight({ name, x: +(x * PX).toFixed(4), y: +(y * PX).toFixed(4), radius: +(sx * K).toFixed(4), aspect: +(sy / sx).toFixed(3), rotation: -rot, intensity: int, color, height: 0.3, orbit, speed, phase: 0, role });
+    const sphere = makeLayer('circle', 'lit', {
+      name: 'Esfera', palette: ['#04132f', '#179efa', '#8ce6ff'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { radius: +(145 * PX).toFixed(4) },
+      shade: { flow: 0, opacity: 1, surface: 0.35, ambient: 0.08, lightTint: 1.5, bevel: 0, depth: 0, volume: 0, texture: 0, texScale: 18, specular: 0, gloss: 30,
+        edge: 0.75, edgeWidth: +(1.7 * PX).toFixed(4), rimVar: 0.7, rimHot: 0.3, bands: 0,
+        glowSamples: 48, glowInner: 2.2, inner: +(52 * PX).toFixed(4), glowOuter: 4.4, outer: +(74 * PX).toFixed(4), emission: 0.85, bounce: 0.5, shadow: 0, shadowDist: 0.03 },
+    });
+    const sc = scene('Esfera Apple', 734 / 411, {
+      base: '#010205', drift: 0,
+      points: [pt(0, 0, 0, '#000000'), pt(0, 0, 0, '#000000'), pt(0, 0, 0, '#000000'), pt(0, 0, 0, '#000000')],
+    }, [sphere], { tonemap: 0.9, vignette: 0, grain: 0.1, contrast: 1, saturation: 1.05, linear: 0, exposure: 1.2 }, 1, [
+      focus('Foco A', 96, 91, 86, 43, -0.55, 1.75, '#0a61f2', 'edge', 11 * PX, 0.45 * 0.18),
+      focus('Foco B', -112, -45, 52, 81, 0.85, 0.55, '#0a61f2', 'edge', 8 * PX, 0.24 * 0.18),
+      focus('Foco C', 20, -108, 110, 32, 0.2, 0.25, '#0a61f2', 'edge'),
+      focus('Interior 1', 68, 58, 100, 75, -0.45, 1, '#032e8a', 'surface'),
+      focus('Interior 2', -70, -30, 115, 55, 0.7, 1, '#021440', 'surface'),
+      focus('Interior 3', 25, -92, 58, 90, -0.25, 1, '#033357', 'surface'),
+    ]);
+    sc.field = { warp: +(15 * PX).toFixed(4), detail: 0.25, speed: 0.18 };
+    return sc;
+  },
+
   liquido: () => {
     const lit = (o: Record<string, number>) => ({ surface: 1.25, ambient: 0.2, bevel: 0.02, depth: 1.2, volume: 0.6, texture: 0, texScale: 18, specular: 1.2, gloss: 64,
       edge: 1, edgeWidth: 0.008, bands: 0, emission: 0.85, inner: 0.08, outer: 0.06, bounce: 0.5, shadow: 0.3, shadowDist: 0.03, flow: 0, opacity: 1, ...o });
@@ -281,6 +308,7 @@ export const PRESETS: Record<string, () => Scene> = {
 };
 
 export const PRESET_LABELS: Record<string, string> = {
+  esfera: 'Esfera Apple (resplandor espacial)',
   liquido: 'Fusión líquida (fusión, transformación, barrido)', flor: 'Flor de luz (símbolo, máscara, animación)', materiallab: 'Esfera de luz (Material Lab)', bisel: 'Emblema biselado',
   silvana: 'Silvana', hyprant: 'Hyprant OS', paix: 'Paix Studio', pairtial: 'Pairtial', glass: 'Glass', lazo: 'Lazo iridiscente (2D)', blank: 'Vacía',
 };

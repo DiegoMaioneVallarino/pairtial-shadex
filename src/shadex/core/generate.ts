@@ -1,0 +1,375 @@
+/**
+ * Coherent random scenes. Not "any value anywhere": a scene is built from an ARCHETYPE
+ * (a recipe a designer would recognise) and filled by rules that keep it pretty:
+ *  - colour: one base hue + a harmony (analogous, split-complementary, triadic-soft, monochrome)
+ *  - light/dark mode decided by the archetype, background always tinted by the palette
+ *  - composition: the focal element sits on a third, secondary elements balance it
+ *  - tempo: one global tempo scales every speed and animation, so motion feels like one piece
+ *  - materials only where they make sense for the shape; 1–2 animated parameters with Apple/spring easing
+ * Everything comes from a seeded RNG: the same seed always gives the same scene.
+ */
+import { MAX_LIGHTS, clone, type Scene, type Layer, type Light, type Hex, type Ease, type ShapeType } from './ir';
+import { SHAPES, SHADES } from './primitives';
+import { makeLayer, makeLight, makeGroup } from './presets';
+
+export type Archetype = 'orbe' | 'luz' | 'seda' | 'vidrio' | 'volumen' | 'liquido' | 'simbolo' | 'claro';
+export const ARCHETYPES: { id: Archetype; label: string; hint: string }[] = [
+  { id: 'orbe', label: 'Orbe', hint: 'Objeto iluminado por focos: resplandor espacial y focos interiores' },
+  { id: 'luz', label: 'Luz sobre oscuro', hint: 'Cintas y arcos que emiten luz' },
+  { id: 'seda', label: 'Seda', hint: 'Pliegues satinados' },
+  { id: 'vidrio', label: 'Vidrio', hint: 'Esferas que refractan' },
+  { id: 'volumen', label: 'Volumen', hint: 'Formas 2D con luz espacial' },
+  { id: 'liquido', label: 'Líquido', hint: 'Gotas que se funden' },
+  { id: 'simbolo', label: 'Símbolo', hint: 'Repetición radial que gira' },
+  { id: 'claro', label: 'Claro', hint: 'Fondo luminoso, trazos finos' },
+];
+
+/* seeded RNG ---------------------------------------------------------------------------- */
+export interface Rng { (): number; range(a: number, b: number): number; int(a: number, b: number): number; pick<T>(xs: readonly T[]): T; chance(p: number): boolean; }
+export function rng(seed: string): Rng {
+  let h = 1779033703 ^ seed.length;
+  for (let i = 0; i < seed.length; i++) { h = Math.imul(h ^ seed.charCodeAt(i), 3432918353); h = (h << 13) | (h >>> 19); }
+  let a = h >>> 0;
+  const r = (() => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }) as Rng;
+  r.range = (x, y) => x + r() * (y - x);
+  r.int = (x, y) => Math.floor(r.range(x, y + 1));
+  r.pick = xs => xs[Math.floor(r() * xs.length)];
+  r.chance = p => r() < p;
+  return r;
+}
+export const newSeed = () => Math.random().toString(36).slice(2, 8);
+
+/* colour -------------------------------------------------------------------------------- */
+const hsl = (hue: number, s: number, l: number): Hex => {
+  hue = ((hue % 360) + 360) % 360;
+  s = Math.min(1, Math.max(0, s)); l = Math.min(1, Math.max(0, l));
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number) => { const k = (n + hue / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+  return '#' + [f(0), f(8), f(4)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
+};
+
+interface Palette { hues: number[]; dark: boolean; sat: number; }
+function harmony(r: Rng, dark: boolean): Palette {
+  // pleasant families first (blue, violet, magenta-pink, orange, teal); olive/yellow-green is rare
+  const fam = r.pick([[200, 245], [200, 245], [255, 300], [305, 345], [345, 385], [10, 35], [165, 195], [45, 75]] as const);
+  const base = r.range(fam[0], fam[1]) % 360;
+  const scheme = r.pick(['analogous', 'analogous', 'split', 'triadic', 'mono'] as const);
+  const hues = scheme === 'analogous' ? [base, base + r.range(20, 40), base - r.range(15, 35)]
+    : scheme === 'split' ? [base, base + 150 + r.range(-10, 10), base + 210 + r.range(-10, 10)]
+      : scheme === 'triadic' ? [base, base + 120, base + 240]
+        : [base, base + r.range(-8, 8), base + r.range(-8, 8)];
+  return { hues, dark, sat: r.range(0.7, 1) };
+}
+/** shadow → mid → highlight ramp on one hue of the harmony */
+const ramp = (p: Palette, i: number, r: Rng): [Hex, Hex, Hex] => {
+  const h = p.hues[i % p.hues.length];
+  return p.dark
+    ? [hsl(h - 10, p.sat, r.range(0.14, 0.24)), hsl(h, p.sat, r.range(0.5, 0.6)), hsl(h + 15, p.sat * 0.7, r.range(0.82, 0.92))]
+    : [hsl(h - 10, p.sat * 0.9, r.range(0.45, 0.55)), hsl(h, p.sat, r.range(0.62, 0.7)), hsl(h + 15, p.sat * 0.8, r.range(0.8, 0.88))];
+};
+function background(p: Palette, r: Rng, plain = false): Scene['background'] {
+  if (plain) {
+    const z = { x: 0, y: 0, radius: 0, color: '#000000' };
+    return { base: hsl(p.hues[0], 0.6, r.range(0.006, 0.014)), drift: 0, points: [{ ...z }, { ...z }, { ...z }, { ...z }] };
+  }
+  const h = p.hues[0];
+  const pt = (x: number, y: number, radius: number, color: Hex) => ({ x, y, radius, color });
+  if (p.dark) {
+    return {
+      base: hsl(h, 0.5, r.range(0.02, 0.05)), drift: r.range(0.05, 0.14),
+      points: [
+        pt(r.range(0.2, 0.7), r.range(0.1, 0.4), r.range(0.4, 0.65), hsl(h, p.sat * 0.8, r.range(0.12, 0.22))),
+        pt(r.range(-0.8, -0.2), r.range(-0.4, 0), r.range(0.35, 0.55), hsl(p.hues[1], p.sat * 0.7, r.range(0.07, 0.14))),
+        r.chance(0.6) ? pt(r.range(-0.2, 0.6), r.range(-0.5, -0.2), r.range(0.25, 0.4), hsl(p.hues[2], p.sat * 0.8, r.range(0.1, 0.18))) : pt(0, 0, 0, '#000000'),
+        pt(0, 0, 0, '#000000'),
+      ],
+    };
+  }
+  return {
+    base: hsl(h, 0.35, r.range(0.94, 0.97)), drift: r.range(0.05, 0.12),
+    points: [
+      pt(r.range(0.2, 0.7), r.range(0.1, 0.4), r.range(0.45, 0.65), hsl(h, 0.8, r.range(0.86, 0.91))),
+      pt(r.range(-0.8, -0.2), r.range(-0.4, 0), r.range(0.4, 0.55), hsl(p.hues[1], 0.7, r.range(0.9, 0.95))),
+      pt(0, 0, 0, '#000000'), pt(0, 0, 0, '#000000'),
+    ],
+  };
+}
+
+/* composition helpers ------------------------------------------------------------------- */
+/** a point on the rule-of-thirds grid (scene units: y in ±0.5, x in ±aspect/2) */
+const third = (r: Rng, aspect: number) => ({ x: r.pick([-1, 1]) * aspect / 6 * r.range(0.8, 1.2), y: r.pick([-1, 1]) * (1 / 6) * r.range(0.6, 1.1) });
+const lightsAround = (r: Rng, p: Palette, focus: { x: number; y: number }, n: number, tempo: number): Light[] => {
+  const out: Light[] = [];
+  const a0 = r.range(0, Math.PI * 2);
+  for (let i = 0; i < n; i++) {
+    const a = a0 + (i * Math.PI * 2) / n + r.range(-0.4, 0.4);
+    const key = i === 0;
+    out.push(makeLight({
+      name: key ? 'Principal' : `Relleno ${i}`,
+      x: +(focus.x + Math.cos(a) * r.range(0.25, 0.45)).toFixed(3), y: +(focus.y + Math.sin(a) * r.range(0.2, 0.35)).toFixed(3),
+      radius: r.range(0.35, 0.55), intensity: key ? r.range(1.1, 1.5) : r.range(0.6, 1),
+      color: key ? hsl(p.hues[0], 0.4, 0.9) : hsl(p.hues[i % p.hues.length], 0.9, 0.65),
+      height: r.range(0.22, 0.4), orbit: r.range(0.08, 0.2), speed: r.range(0.2, 0.4) * tempo * r.pick([-1, 1]), phase: r.range(0, 6.28),
+    }));
+  }
+  return out;
+};
+const sweep = (r: Rng, tempo: number) => makeLight({
+  name: 'Barrido', kind: 'sweep', x: 0, y: 0, radius: r.range(0.03, 0.06), rotation: r.range(-0.9, -0.3), intensity: r.range(1.3, 1.8),
+  color: '#ffffff', height: 0.5, orbit: r.range(0.8, 1), speed: r.range(0.14, 0.24) * tempo, aspect: r.range(0.4, 0.65), phase: 0,
+});
+const litParams = (r: Rng, o: Record<string, number> = {}) => ({
+  flow: 0, opacity: 1, surface: r.range(0.9, 1.4), ambient: r.range(0.14, 0.26), bevel: r.range(0.02, 0.06), depth: r.range(1, 2),
+  volume: r.range(0, 0.6), texture: r.chance(0.35) ? r.range(0.15, 0.4) : 0, texScale: r.range(14, 40), specular: r.range(0.8, 1.3), gloss: r.range(24, 64),
+  edge: r.range(0.8, 1.2), edgeWidth: r.range(0.006, 0.012), bands: 0, emission: r.range(0.45, 0.75), inner: r.range(0.05, 0.12), outer: r.range(0.03, 0.06),
+  bounce: r.range(0.15, 0.4), shadow: r.range(0.25, 0.5), shadowDist: r.range(0.02, 0.05),
+  lightTint: r.range(0.3, 0.6), rimVar: r.range(0.3, 0.7), rimHot: r.range(0.3, 0.7), glowSamples: 40,
+  glowInner: r.range(0.6, 1.2), glowOuter: r.range(0.6, 1.1), ...o,
+});
+const still = { amount: 0, scale: 1.5, speed: 0.1 };
+const finishFor = (dark: boolean, r: Rng): Scene['finish'] => dark
+  ? { exposure: 1, tonemap: r.range(0.75, 0.9), contrast: r.range(1.02, 1.08), saturation: r.range(1, 1.1), vignette: r.range(0.18, 0.32), grain: r.range(0.15, 0.24), linear: 1 }
+  : { exposure: 1, tonemap: r.range(0.3, 0.5), contrast: 1, saturation: r.range(1, 1.1), vignette: 0, grain: r.range(0.1, 0.16), linear: 1 };
+
+type Anim = Scene['anims'][string];
+const anim = (r: Rng, min: number, max: number, tempo: number, ease: Ease = r.pick(['apple', 'apple', 'spring', 'smooth'] as const)): Anim =>
+  ({ min: +min.toFixed(4), max: +max.toFixed(4), speed: +(r.range(0.12, 0.25) * tempo).toFixed(3), phase: +r.range(0, 1).toFixed(3), ease, hold: +r.range(0.1, 0.35).toFixed(2) });
+
+/* archetypes ---------------------------------------------------------------------------- */
+export function generate(seed = newSeed(), archetype?: Archetype): Scene {
+  const r = rng(seed);
+  const kind: Archetype = archetype ?? r.pick(ARCHETYPES.map(a => a.id));
+  const tempo = r.range(0.7, 1.3);
+  const aspect = 1.6;
+  const dark = kind !== 'claro';
+  const display = kind === 'orbe'; // blend light in display space, like the reference shaders
+  const p = harmony(r, dark);
+  const focus = third(r, aspect);
+  const layers: Layer[] = [];
+  let lights: Light[] = [];
+  const groups: Scene['groups'] = [];
+  const anims: Scene['anims'] = {};
+
+  if (kind === 'orbe') {
+    // the "spatial gradient" recipe: edge foci light the rim and spill inside/outside, surface foci paint the interior
+    const shapeT = r.pick(['circle', 'circle', 'box', 'polygon'] as const);
+    const c = { x: focus.x * 0.4, y: 0 };
+    const R = r.range(0.3, 0.38);
+    const orb = makeLayer(shapeT, 'lit', {
+      name: 'Orbe', palette: ramp(p, 0, r), warp: still,
+      shape: shapeT === 'circle' ? { radius: R } : shapeT === 'box' ? { width: R * 2, height: R * 1.4, corner: R * 0.35 } : { sides: r.int(5, 8), radius: R, roundness: R * 0.15 },
+      shade: litParams(r, { surface: 0.35, ambient: 0.06, lightTint: r.range(1.2, 1.6), bevel: 0, depth: 0, volume: 0, texture: 0, specular: 0,
+        edge: r.range(0.6, 0.9), edgeWidth: r.range(0.003, 0.005), rimVar: r.range(0.5, 0.8), rimHot: r.range(0.2, 0.4),
+        glowSamples: 48, glowInner: r.range(1.6, 2.6), inner: r.range(0.1, 0.14), glowOuter: r.range(3, 4.6), outer: r.range(0.15, 0.2), shadow: 0 }),
+      transform: { x: c.x, y: c.y, rotation: shapeT === 'circle' ? 0 : r.range(-0.3, 0.3), scale: 1, blur: 0 },
+    });
+    layers.push(orb);
+    const edgeCol = hsl(p.hues[0], 0.95, r.range(0.48, 0.56));
+    const a0 = r.range(0, Math.PI * 2);
+    const foci = (n: number, role: 'edge' | 'surface') => Array.from({ length: n }, (_, i) => {
+      const a = a0 + i * (Math.PI * 2 / n) + r.range(-0.5, 0.5);
+      const d = role === 'edge' ? r.range(0.25, 0.35) : r.range(0.05, 0.22);
+      return makeLight({
+        name: role === 'edge' ? `Foco ${i + 1}` : `Interior ${i + 1}`, role,
+        x: +(c.x + Math.cos(a) * d).toFixed(3), y: +(c.y + Math.sin(a) * d * 0.8).toFixed(3),
+        radius: role === 'edge' ? r.range(0.15, 0.27) : r.range(0.16, 0.3), aspect: r.range(0.35, 0.9), rotation: r.range(-1.2, 1.2),
+        intensity: role === 'edge' ? (i === 0 ? r.range(1.5, 1.9) : r.range(0.25, 0.6)) : 1,
+        color: role === 'edge' ? edgeCol : hsl(p.hues[i % p.hues.length], 0.9, r.range(0.12, 0.22)),
+        height: 0.3, orbit: role === 'edge' ? r.range(0.015, 0.03) : 0, speed: r.range(0.04, 0.09) * tempo, phase: r.range(0, 6.28),
+      });
+    });
+    lights = [...foci(3, 'edge'), ...foci(3, 'surface')];
+    anims[`${orb.id}.shade.glowOuter`] = anim(r, orb.shade.params.glowOuter * 0.7, orb.shade.params.glowOuter * 1.15, tempo * 0.6, 'smooth');
+  }
+
+  if (kind === 'luz') {
+    const arcs = r.chance(0.4);
+    const main = arcs
+      ? makeLayer('arc', 'glow', {
+        name: 'Arcos', palette: ramp(p, 0, r),
+        shape: { count: r.int(2, 4), radius: r.range(0.45, 0.7), thickness: r.range(0.006, 0.014), spacing: r.range(0.05, 0.09), length: r.range(0.45, 0.75), speed: r.range(0.04, 0.1) * tempo * r.pick([-1, 1]), seed: r.int(0, 99) },
+        shade: { intensity: r.range(1.1, 1.5), core: r.range(1, 1.4), fill: r.range(0.15, 0.3), halo: r.range(0.5, 0.8), edge: r.range(0.2, 0.4), flow: r.range(0.02, 0.06) },
+        transform: { x: -focus.x * 0.8, y: -0.4, rotation: r.range(-0.3, 0.3), scale: 1, blur: 0.002 },
+      })
+      : makeLayer('ribbon', 'glow', {
+        name: 'Velo de luz', palette: ramp(p, 0, r),
+        shape: { count: r.int(1, 3), width: r.range(0.1, 0.2), frequency: r.range(0.9, 1.5), amplitude: r.range(0.15, 0.28), spread: r.range(0.1, 0.2), twist: r.range(0.5, 0.85), speed: r.range(0.12, 0.25) * tempo, seed: r.int(0, 99) },
+        shade: { intensity: r.range(0.7, 0.9), core: r.range(0.25, 0.4), fill: r.range(0.25, 0.4), halo: r.range(0.45, 0.65), edge: r.range(0.8, 1.2), flow: r.range(0.03, 0.08) },
+        transform: { x: focus.x * 0.5, y: 0, rotation: r.range(0.2, 0.5) * r.pick([-1, 1]), scale: 1, blur: 0.004 }, opacity: 0.9,
+      });
+    layers.push(main);
+    if (!arcs || r.chance(0.5)) {
+      const threads = makeLayer('ribbon', 'glow', {
+        name: 'Hilos', palette: ramp(p, 1, r),
+        shape: { count: r.int(3, 5), width: r.range(0.004, 0.008), frequency: (main.shape.params.frequency ?? 1.2) * r.range(0.95, 1.1), amplitude: r.range(0.15, 0.25), spread: r.range(0.025, 0.05), twist: 0.4, speed: r.range(0.15, 0.28) * tempo, seed: r.int(0, 99) },
+        shade: { intensity: r.range(1, 1.3), core: r.range(1, 1.3), fill: 0.2, halo: r.range(0.3, 0.5), edge: 0.4, flow: r.range(0.04, 0.1) },
+        transform: { ...main.transform, y: main.transform.y - 0.02 },
+      });
+      layers.push(threads);
+    }
+    if (r.chance(0.45)) layers.push(makeLayer('particles', 'glow', {
+      name: 'Polvo', palette: ramp(p, 2, r), warp: { amount: 0, scale: 1, speed: 0 }, opacity: 0.7,
+      shape: { density: r.int(45, 70), size: r.range(0.7, 1), amount: r.range(0.08, 0.18), twinkle: 0.7, speed: r.range(0.01, 0.04), seed: r.int(0, 99) },
+      shade: { intensity: 1.1, core: 1, fill: 0.6, halo: 0.25, edge: 0, flow: 0 },
+    }));
+    anims[`${main.id}.${arcs ? 'shape.length' : 'shape.amplitude'}`] = arcs ? anim(r, 0.4, 0.8, tempo) : anim(r, 0.12, 0.3, tempo);
+  }
+
+  if (kind === 'seda' || kind === 'claro') {
+    const big = makeLayer('ribbon', 'silk', {
+      name: 'Pliegue', palette: ramp(p, 0, r),
+      shape: { count: r.int(1, 2), width: r.range(0.14, 0.3), frequency: r.range(0.8, 1.4), amplitude: r.range(0.18, 0.3), spread: r.range(0, 0.14), twist: r.range(0.75, 0.95), speed: r.range(0.1, 0.18) * tempo, seed: r.int(0, 99) },
+      shade: { light: r.range(0.5, 1.4), sheen: r.range(0.9, 1.4), gloss: r.range(14, 28), shadow: dark ? r.range(0.7, 0.9) : r.range(0.35, 0.55), rim: r.range(0.35, 0.9), opacity: dark ? r.range(0.85, 1) : r.range(0.55, 0.8), flow: r.range(0.03, 0.08) },
+      transform: { x: focus.x * 0.6, y: focus.y * 0.3, rotation: r.range(0.25, 0.55) * r.pick([-1, 1]), scale: 1, blur: 0.003 },
+    });
+    layers.push(big);
+    if (r.chance(0.6)) layers.push(makeLayer('ribbon', kind === 'claro' ? 'solid' : 'silk', {
+      name: kind === 'claro' ? 'Líneas finas' : 'Pliegue claro', palette: ramp(p, 1, r),
+      shape: kind === 'claro'
+        ? { count: r.int(3, 6), width: r.range(0.003, 0.005), frequency: big.shape.params.frequency * 1.03, amplitude: big.shape.params.amplitude, spread: r.range(0.02, 0.035), twist: 0.2, speed: big.shape.params.speed * 1.1, seed: big.shape.params.seed }
+        : { count: 1, width: r.range(0.1, 0.18), frequency: r.range(1, 1.5), amplitude: r.range(0.15, 0.25), spread: 0, twist: r.range(0.8, 0.95), speed: r.range(0.12, 0.2) * tempo, seed: r.int(0, 99) },
+      shade: kind === 'claro' ? { shading: 0, sheen: 0, opacity: 0.55, flow: 0.05 } : { light: r.range(0.7, 1.3), sheen: r.range(1, 1.5), gloss: 22, shadow: 0.8, rim: 0.5, opacity: 0.85, flow: 0.06 },
+      transform: { x: big.transform.x + r.range(0.05, 0.15), y: big.transform.y - r.range(0.05, 0.15), rotation: big.transform.rotation + r.range(-0.15, 0.15), scale: 1, blur: 0.002 },
+    }));
+    anims[`${big.id}.shape.twist`] = anim(r, 0.55, 0.95, tempo, 'apple');
+    if (r.chance(0.5)) lights = [sweep(r, tempo)];
+  }
+
+  if (kind === 'vidrio') {
+    if (r.chance(0.6)) layers.push(makeLayer('ribbon', 'glow', {
+      name: 'Luz detrás', palette: ramp(p, 1, r), opacity: 0.8,
+      shape: { count: 2, width: r.range(0.06, 0.12), frequency: r.range(1, 1.6), amplitude: 0.2, spread: 0.12, twist: 0.7, speed: 0.15 * tempo, seed: r.int(0, 99) },
+      shade: { intensity: 0.9, core: 0.6, fill: 0.3, halo: 0.6, edge: 0.8, flow: 0.05 },
+      transform: { x: 0, y: 0, rotation: r.range(-0.4, 0.4), scale: 1, blur: 0.004 },
+    }));
+    const orbs = makeLayer('orb', 'glass', {
+      name: 'Esferas', palette: [hsl(p.hues[0], 0.25, 0.12), hsl(p.hues[0], 0.25, 0.65), '#ffffff'], warp: still,
+      shape: { count: r.int(2, 4), radius: r.range(0.2, 0.3), spacing: r.range(0.26, 0.36), falloff: r.range(0.75, 0.95), float: r.range(0.01, 0.03), speed: r.range(0.3, 0.5) * tempo },
+      shade: { transparency: r.range(0.35, 0.6), refraction: r.range(0.1, 0.2), fresnel: r.range(1.4, 2.1), highlight: r.range(0.8, 1.2), iridescence: r.range(0, 0.4), tint: r.range(0.05, 0.25), flow: 0.02 },
+      transform: { x: focus.x, y: focus.y * 0.4, rotation: r.range(-0.3, 0.3), scale: 1, blur: 0 },
+    });
+    layers.push(orbs);
+    lights = [sweep(r, tempo)];
+    anims[`${orbs.id}.shade.iridescence`] = anim(r, 0, 0.5, tempo, 'smooth');
+  }
+
+  if (kind === 'volumen') {
+    const shapes: ShapeType[] = ['circle', 'box', 'polygon'];
+    const t = r.pick(shapes);
+    const main = makeLayer(t, 'lit', {
+      name: SHAPES[t].label, palette: ramp(p, 0, r), warp: still,
+      shape: t === 'circle' ? { radius: r.range(0.2, 0.32) } : t === 'box' ? { width: r.range(0.4, 0.7), height: r.range(0.26, 0.4), corner: r.range(0.04, 0.12) } : { sides: r.int(3, 8), radius: r.range(0.22, 0.32), roundness: r.range(0.01, 0.05) },
+      shade: litParams(r, t === 'circle' ? { volume: r.range(0.5, 0.9), bevel: r.range(0, 0.03) } : {}),
+      transform: { x: focus.x, y: focus.y * 0.5, rotation: t === 'polygon' ? r.range(-0.3, 0.3) : 0, scale: 1, blur: 0 },
+    });
+    layers.push(main);
+    if (r.chance(0.5)) {
+      const to = r.pick(shapes.filter(s => s !== t));
+      main.morph = { to, params: to === 'circle' ? { radius: r.range(0.18, 0.26) } : to === 'box' ? { width: 0.45, height: 0.3, corner: 0.08 } : { sides: r.int(3, 6), radius: 0.28, roundness: 0.03 }, amount: 0 };
+      anims[`${main.id}.morph.amount`] = anim(r, 0, 1, tempo, 'apple');
+    } else {
+      anims[`${main.id}.transform.rotation`] = anim(r, -0.35, 0.35, tempo, 'spring');
+    }
+    lights = lightsAround(r, p, { x: main.transform.x, y: main.transform.y }, r.int(2, 3), tempo);
+  }
+
+  if (kind === 'liquido') {
+    const drops = makeLayer('orb', 'lit', {
+      name: 'Gotas', palette: ramp(p, 0, r), warp: still, fusion: { copies: true, smooth: r.range(0.08, 0.14) },
+      shape: { count: r.int(3, 5), radius: r.range(0.11, 0.16), spacing: 0.2, falloff: r.range(0.85, 1), float: r.range(0.02, 0.05), speed: r.range(0.4, 0.7) * tempo },
+      shade: litParams(r, { volume: 0, bevel: 0, texture: 0 }),
+      transform: { x: focus.x * 0.6, y: 0, rotation: r.range(-0.25, 0.25), scale: 1, blur: 0 },
+    });
+    layers.push(drops);
+    anims[`${drops.id}.shape.spacing`] = anim(r, 0.1, 0.3, tempo, 'spring');
+    lights = [...lightsAround(r, p, { x: drops.transform.x, y: 0 }, 2, tempo), sweep(r, tempo)];
+  }
+
+  if (kind === 'simbolo') {
+    const g = makeGroup({ name: 'Pétalos', count: r.int(5, 10), mode: 'radial', spin: r.range(0.06, 0.16) * tempo * r.pick([-1, 1]), x: focus.x * 0.5, y: 0 });
+    groups.push(g);
+    const petalShape = r.pick(['box', 'polygon'] as const);
+    const petal = makeLayer(petalShape, 'lit', {
+      name: 'Pétalo', palette: ramp(p, 0, r), group: g.id, warp: still,
+      shape: petalShape === 'box' ? { width: r.range(0.14, 0.22), height: r.range(0.05, 0.08), corner: 0.03 } : { sides: r.int(3, 5), radius: r.range(0.06, 0.09), roundness: 0.015 },
+      shade: litParams(r, { volume: r.range(0.1, 0.4), shadowDist: 0.025 }),
+      transform: { x: r.range(0.2, 0.3), y: 0, rotation: 0, scale: 1, blur: 0 },
+    });
+    const core = makeLayer('circle', 'lit', {
+      name: 'Centro', palette: ramp(p, 1, r), warp: still,
+      shape: { radius: r.range(0.06, 0.1) }, shade: litParams(r, { volume: 0.85, texture: r.range(0.2, 0.5), texScale: 50 }),
+      transform: { x: g.x, y: g.y, rotation: 0, scale: 1, blur: 0 },
+    });
+    layers.push(petal, core);
+    anims[`${petal.id}.${petalShape === 'box' ? 'shape.width' : 'shape.radius'}`] = petalShape === 'box' ? anim(r, 0.12, 0.24, tempo, 'spring') : anim(r, 0.05, 0.1, tempo, 'spring');
+    lights = lightsAround(r, p, { x: g.x, y: 0 }, 2, tempo);
+  }
+
+  const label = ARCHETYPES.find(a => a.id === kind)!.label;
+  return {
+    shadex: '0.1', name: `${label} · ${seed}`, speed: 1, aspect, radius: 22,
+    background: background(p, r, display), lights: lights.slice(0, MAX_LIGHTS),
+    field: { warp: r.chance(0.6) ? +r.range(0.015, 0.04).toFixed(3) : 0, detail: +r.range(0, 0.3).toFixed(2), speed: +r.range(0.6, 1.2).toFixed(2) },
+    groups, layers, anims, finish: { ...finishFor(dark, r), ...(display ? { linear: 0, exposure: 1.2, vignette: 0, tonemap: 0.9 } : {}) },
+    meta: { seed, archetype: kind },
+  };
+}
+
+/* mutation: explore around a scene without breaking it ---------------------------------- */
+/**
+ * Nudges every numeric parameter inside its safe range (amount 0..1 = share of the range),
+ * sometimes rotates the palette a little, re-rolls light positions and animation tempo.
+ * Structure (layers, shapes, materials, symbols) is kept: the result is recognisably related.
+ */
+export function mutate(src: Scene, seed = newSeed(), amount = 0.25): Scene {
+  const r = rng(seed);
+  const s = clone(src);
+  const nudge = (bag: Record<string, number>, defs: { key: string; min: number; max: number; int?: boolean; safe?: [number, number] }[]) => {
+    for (const d of defs) {
+      if (d.key === 'count' && r.chance(0.7)) continue;
+      const [a, b] = d.safe ?? [d.min, d.max];
+      const v = (bag[d.key] ?? (a + b) / 2) + (b - a) * r.range(-amount, amount);
+      const c = Math.min(d.max, Math.max(d.min, v));
+      bag[d.key] = d.int ? Math.round(c) : +c.toFixed(4);
+    }
+  };
+  const shift = r.chance(0.5) ? r.range(-25, 25) * amount * 2 : 0;
+  for (const l of s.layers) {
+    nudge(l.shape.params, SHAPES[l.shape.type].params);
+    nudge(l.shade.params, SHADES[l.shade.type].params);
+    l.transform.x += r.range(-0.08, 0.08) * amount * 2;
+    l.transform.y += r.range(-0.06, 0.06) * amount * 2;
+    l.transform.rotation += r.range(-0.25, 0.25) * amount * 2;
+    if (shift) l.shade.palette = l.shade.palette.map(c => rotateHue(c, shift)) as [Hex, Hex, Hex];
+  }
+  if (shift) {
+    s.background.base = rotateHue(s.background.base, shift);
+    for (const pt of s.background.points) pt.color = rotateHue(pt.color, shift);
+  }
+  for (const li of s.lights) {
+    if (li.kind === 'sweep') { li.rotation += r.range(-0.3, 0.3) * amount; continue; }
+    li.x += r.range(-0.15, 0.15) * amount * 2;
+    li.y += r.range(-0.12, 0.12) * amount * 2;
+    li.phase = r.range(0, 6.28);
+    if (shift) li.color = rotateHue(li.color, shift);
+  }
+  for (const g of s.groups) { g.spin *= r.range(0.7, 1.3); if (r.chance(0.3 * amount * 2)) g.count = Math.min(12, Math.max(3, g.count + r.pick([-1, 1]))); }
+  const tempo = r.range(1 - amount, 1 + amount);
+  for (const a of Object.values(s.anims)) { a.speed = +(a.speed * tempo).toFixed(3); a.phase = +r.range(0, 1).toFixed(3); }
+  const parent = src.meta?.seed ?? 'manual';
+  s.meta = { ...src.meta, seed, parent };
+  s.name = `${src.name.replace(/ · [a-z0-9]+(?: › [a-z0-9]+)*$/, '')} · ${parent} › ${seed}`;
+  return s;
+}
+
+function rotateHue(hex: string, deg: number): Hex {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return hex;
+  const n = parseInt(m[1], 16), rr = (n >> 16) / 255, gg = ((n >> 8) & 255) / 255, bb = (n & 255) / 255;
+  const max = Math.max(rr, gg, bb), min = Math.min(rr, gg, bb), l = (max + min) / 2, d = max - min;
+  if (d < 1e-6) return hex;
+  const s = d / (1 - Math.abs(2 * l - 1));
+  let h = max === rr ? ((gg - bb) / d) % 6 : max === gg ? (bb - rr) / d + 2 : (rr - gg) / d + 4;
+  h *= 60;
+  return hsl(h + deg, s, l);
+}

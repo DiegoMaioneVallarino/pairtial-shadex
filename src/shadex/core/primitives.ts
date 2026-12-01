@@ -113,12 +113,13 @@ const flow = p('flow', 'Flujo de color', 0, 1, 0.08, 0.01, { safe: [0, 0.2] });
 
 export const SHADES: Record<ShadeType, PrimitiveDef> = {
   lit: {
-    label: 'Luz espacial', hint: 'La forma lee las luces de la escena: bisel, reflejos de borde, resplandores y sombra',
+    label: 'Luz espacial', hint: 'La forma lee las luces de la escena: el borde se enciende donde llega la luz y su resplandor se esparce dentro y fuera como en una superficie real',
     params: [
       { ...flow, group: 'Superficie' },
       p('opacity', 'Opacidad del cuerpo', 0, 1, 1, 0.01, { safe: [0.7, 1], group: 'Superficie' }),
       p('surface', 'Reflectancia superficial', 0, 3, 0.9, 0.01, { safe: [0.5, 1.4], group: 'Superficie' }),
       p('ambient', 'Luz ambiente', 0, 1, 0.2, 0.01, { safe: [0.1, 0.35], group: 'Superficie' }),
+      p('lightTint', 'Color de las luces en la superficie', 0, 2, 0.35, 0.01, { safe: [0.2, 0.8], group: 'Superficie' }),
       p('bevel', 'Tamaño del bisel', 0, 0.3, 0.06, 0.002, { safe: [0.02, 0.12], group: 'Bisel y relieve' }),
       p('depth', 'Profundidad', 0, 4, 1.2, 0.01, { safe: [0.6, 2], group: 'Bisel y relieve' }),
       p('volume', 'Volumen esférico', 0, 1, 0.3, 0.01, { safe: [0, 0.8], group: 'Bisel y relieve' }),
@@ -126,13 +127,18 @@ export const SHADES: Record<ShadeType, PrimitiveDef> = {
       p('texScale', 'Escala de textura', 1, 80, 18, 0.5, { safe: [8, 40], group: 'Bisel y relieve' }),
       p('specular', 'Brillo especular', 0, 3, 0.9, 0.01, { safe: [0.4, 1.4], group: 'Bisel y relieve' }),
       p('gloss', 'Pulido', 2, 128, 28, 1, { safe: [12, 60], group: 'Bisel y relieve' }),
-      p('edge', 'Reflectancia de borde', 0, 3, 1, 0.01, { safe: [0.6, 1.6], group: 'Borde y resplandores' }),
-      p('edgeWidth', 'Grosor de borde', 0.001, 0.1, 0.012, 0.001, { safe: [0.005, 0.025], group: 'Borde y resplandores' }),
-      p('bands', 'Ciclos en el borde', 0, 16, 0, 1, { int: true, safe: [0, 9], group: 'Borde y resplandores' }),
-      p('emission', 'Emisión', 0, 3, 0.85, 0.01, { safe: [0.5, 1.3], group: 'Borde y resplandores' }),
-      p('inner', 'Alcance interior', 0.005, 0.6, 0.12, 0.005, { safe: [0.05, 0.25], group: 'Borde y resplandores' }),
-      p('outer', 'Alcance exterior', 0.005, 0.6, 0.08, 0.005, { safe: [0.03, 0.16], group: 'Borde y resplandores' }),
-      p('bounce', 'Rebote al fondo', 0, 2, 0.5, 0.01, { safe: [0.2, 0.9], group: 'Borde y resplandores' }),
+      p('edge', 'Reflectancia de borde', 0, 3, 1, 0.01, { safe: [0.6, 1.6], group: 'Borde' }),
+      p('edgeWidth', 'Grosor de borde', 0.001, 0.1, 0.012, 0.001, { safe: [0.005, 0.025], group: 'Borde' }),
+      p('rimVar', 'Grosor irregular', 0, 1, 0.4, 0.01, { safe: [0.2, 0.8], group: 'Borde' }),
+      p('rimHot', 'Núcleo blanco del borde', 0, 2, 0.6, 0.01, { safe: [0.3, 1], group: 'Borde' }),
+      p('bands', 'Ciclos en el borde', 0, 16, 0, 1, { int: true, safe: [0, 0], group: 'Borde' }),
+      p('glowSamples', 'Calidad del resplandor (0 = rápido)', 0, 96, 40, 8, { int: true, safe: [32, 48], group: 'Resplandor espacial' }),
+      p('glowInner', 'Resplandor interior', 0, 4, 1, 0.01, { safe: [0.6, 1.6], group: 'Resplandor espacial' }),
+      p('inner', 'Alcance interior', 0.005, 0.6, 0.12, 0.005, { safe: [0.08, 0.2], group: 'Resplandor espacial' }),
+      p('glowOuter', 'Resplandor exterior', 0, 4, 1.2, 0.01, { safe: [0.8, 2], group: 'Resplandor espacial' }),
+      p('outer', 'Alcance exterior', 0.005, 0.8, 0.16, 0.005, { safe: [0.1, 0.25], group: 'Resplandor espacial' }),
+      p('emission', 'Emisión (modo rápido)', 0, 3, 0.85, 0.01, { safe: [0.5, 1.3], group: 'Resplandor espacial' }),
+      p('bounce', 'Rebote al fondo (modo rápido)', 0, 2, 0.5, 0.01, { safe: [0.2, 0.9], group: 'Resplandor espacial' }),
       p('shadow', 'Sombra proyectada', 0, 1, 0.35, 0.01, { safe: [0.15, 0.6], group: 'Sombra' }),
       p('shadowDist', 'Distancia de sombra', 0, 0.3, 0.05, 0.002, { safe: [0.02, 0.1], group: 'Sombra' }),
     ],
@@ -424,19 +430,20 @@ export const GLSL_SHADES: Record<ShadeType, string> = {
    *  - texture: noise bump on that normal, so highlights break and travel over the surface
    */
   lit: /* glsl */ `
-vec4 shadeLit(Hit h,vec2 wp,vec2 cw,vec3 pa,vec3 pb,vec3 pc,float t,
-  float flow,float opacity,float surface,float ambient,float bevel,float depth,float volume,float tex,float texScale,
-  float specular,float gloss,float edge,float edgeW,float bands,float emission,float inner,float outer,float bounce,
+vec4 shadeLit(Hit h,vec2 wp,vec2 cw,vec3 pa,vec3 pb,vec3 pc,float t,vec4 gI,vec4 gO,
+  float flow,float opacity,float surface,float ambient,float lightTint,float bevel,float depth,float volume,float tex,float texScale,
+  float specular,float gloss,float edge,float edgeW,float rimVar,float rimHot,float bands,
+  float glowSamples,float glowInner,float inner,float glowOuter,float outer,float emission,float bounce,
   float shadowAmt,float shadowDist){
   float sd=h.sd;
-  vec4 Lc=sx_lights(cw,t);
-  vec4 Lp=sx_lights(wp,t);
+  vec4 Lc=sx_lights(cw,t);        // rim/edge field at the nearest outline point
+  vec4 Lp=sx_lightsS(wp,t);       // surface field at this pixel (includes interior foci)
   float s=atan(h.g.y,h.g.x);
   float nb=floor(bands+.5);
   float wave=nb>0.?.55+.45*(.72*cos(nb*s+t*.6)+.28*cos(2.*nb*s-.7+t*.4)):1.;
-  float power=(1.-exp(-Lc.a*1.1))*1.15*wave; // saturating: many lights never wash the frame
-  // normal: shape normal → optional dome → bevel along the outline → texture bump
+  float power=(1.-exp(-Lc.a*1.1))*1.15*wave;
   float din=max(-sd,0.);
+  // normal: shape normal → optional dome → bevel → texture
   vec3 n=normalize(h.n+vec3(h.g*volume*(1.-smoothstep(0.,.35,din))*1.2,0.));
   if(bevel>0.){ float x=clamp(din/bevel,0.,1.); float dh=6.*x*(1.-x); n=normalize(n+vec3(h.g*dh*depth*.5,0.)); }
   if(tex>0.){
@@ -445,23 +452,34 @@ vec4 shadeLit(Hit h,vec2 wp,vec2 cw,vec3 pa,vec3 pb,vec3 pc,float t,
     n=normalize(n+vec3(-gr*tex*.35,0.));
   }
   vec3 dif,spc; sx_litLights(wp,n,gloss,t,dif,spc);
-  // body: gradient overlay driven by how much light reaches this point
+  // body: palette driven by light reaching the point + the lights' own colours (interior foci)
   float k=clamp(Lp.a*surface,0.,1.);
   vec3 pal=sx_pal(pa,pb,pc,k*.92+t*flow);
-  vec3 body=mix(pa*.35,pal,clamp(ambient+k,0.,1.))*(ambient+dif*1.1)+Lp.rgb*Lp.a*surface*.25+spc*specular;
-  // contour-driven light
-  float rim=exp(-.5*pow(sd/max(edgeW,1e-4),2.))*edge*power;
-  // deep inside, the nearest contour point jumps (centre of a circle, bisectors of a polygon):
-  // blend toward the light at the pixel itself so the inner glow stays continuous
-  float deep=smoothstep(.15,1.,din/max(inner*2.,1e-3));
-  float powerIn=mix(power,(1.-exp(-Lp.a*1.1))*1.15,deep);
-  float ig=step(sd,0.)*exp(-.5*pow(din/max(inner,1e-4),2.))*emission*.55*powerIn;
-  vec3 rc=mix(mix(Lc.rgb,Lp.rgb,deep*step(sd,0.)),mix(pc,vec3(1.),.4),.35);
-  float dout=max(sd,0.);
-  float og=step(0.,sd)*exp(-.5*pow(dout/max(outer,1e-4),2.))*emission*.6*power;
-  float bg=step(0.,sd)*exp(-.5*pow(dout/max(outer*3.,1e-4),2.))*bounce*.22*(1.-exp(-Lc.a));
+  vec3 body=mix(pa*.35,pal,clamp(ambient+k,0.,1.))*(ambient+dif*1.1)+Lp.rgb*Lp.a*surface*lightTint+spc*specular;
+  // rim: colour ramp dark → mid → highlight by received light, white-hot core, irregular thickness
+  float rimL=clamp(power,0.,1.);
+  vec3 rimCol=sx_pal(pa,pb,pc,pow(rimL,.75))*(.35+.65*rimL)+vec3(.55,.9,1.)*mix(vec3(1.),pc,.5)*pow(rimL,3.)*rimHot;
+  float thick=edgeW*max(.15,1.+rimVar*(sx_noise(cw*9.+vec2(t*.12,-t*.08))*2.-1.));
+  float rim=exp(-.5*pow((sd+thick*.5)/max(thick,1e-4),2.))*edge*(.3+.7*rimL);
   float a=h.cov*opacity*h.m;
-  vec3 c=a*body+rc*(rim+ig+og+bg)*h.m;
+  vec3 c=a*body+rimCol*rim*h.m;
+  if(glowSamples>.5){
+    // integral of light emitted along the WHOLE outline (computed by the layer): spreads naturally inside and out
+    vec3 ci=gI.a>1e-6?gI.rgb/gI.a:pb, co=gO.a>1e-6?gO.rgb/gO.a:pb;
+    ci=mix(ci,pb*1.4,.5); co=mix(co,pb*1.4,.5);
+    c+=ci*gI.a*glowInner*h.cov*h.m;
+    c+=co*gO.a*glowOuter*(1.-h.cov)*h.m;
+  } else {
+    // fast mode: glows read the nearest outline point only
+    vec3 rc=mix(Lc.rgb,mix(pc,vec3(1.),.4),.35);
+    float deep=smoothstep(.15,1.,din/max(inner*2.,1e-3));
+    float powerIn=mix(power,(1.-exp(-Lp.a*1.1))*1.15,deep);
+    float ig=step(sd,0.)*exp(-.5*pow(din/max(inner,1e-4),2.))*emission*.55*powerIn;
+    float dout=max(sd,0.);
+    float og=step(0.,sd)*exp(-.5*pow(dout/max(outer,1e-4),2.))*emission*.6*power;
+    float bg=step(0.,sd)*exp(-.5*pow(dout/max(outer*3.,1e-4),2.))*bounce*.22*(1.-exp(-Lc.a));
+    c+=rc*(ig+og+bg)*h.m;
+  }
   return vec4(c,a);
 }`,
   glow: /* glsl */ `
@@ -525,6 +543,46 @@ vec4 shadeSolid(Hit h,vec2 wp,vec2 cw,vec3 pa,vec3 pb,vec3 pc,float t,float flow
   float a=h.cov*opacity*h.m;
   return vec4(col*a,a);
 }`,
+};
+
+/*
+ * Outline as a curve: point at u∈[0,1) in shape space. Lets the 'lit' material integrate the light
+ * emitted along the whole outline (spatial glow). Same argument order as the shape functions.
+ * Open shapes (ribbon, arc, particles) have none and fall back to the fast nearest-point glow.
+ */
+export const GLSL_PERIM: Partial<Record<ShapeType, string>> = {
+  circle: `vec2 perimCircle(float u,float i,float t,float radius){ float a=TAU*u; return radius*vec2(cos(a),sin(a)); }`,
+  box: `vec2 perimBox(float u,float i,float t,float wd,float ht,float corner){
+  vec2 b=vec2(wd,ht)*.5; float r=min(corner,min(b.x,b.y)); vec2 e=b-r; float rr=max(r,1e-5);
+  float L1=2.*e.x,L2=2.*e.y,La=.5*PI*r; float s=u*(2.*(L1+L2)+4.*La);
+  if(s<L1) return vec2(-e.x+s,b.y); s-=L1;
+  if(s<La){ float a=.5*PI-s/rr; return e+r*vec2(cos(a),sin(a)); } s-=La;
+  if(s<L2) return vec2(b.x,e.y-s); s-=L2;
+  if(s<La){ float a=-s/rr; return vec2(e.x,-e.y)+r*vec2(cos(a),sin(a)); } s-=La;
+  if(s<L1) return vec2(e.x-s,-b.y); s-=L1;
+  if(s<La){ float a=-.5*PI-s/rr; return -e+r*vec2(cos(a),sin(a)); } s-=La;
+  if(s<L2) return vec2(-b.x,-e.y+s); s-=L2;
+  float a=PI-s/rr; return vec2(-e.x,e.y)+r*vec2(cos(a),sin(a));
+}`,
+  polygon: `vec2 perimPolygon(float u,float i,float t,float sides,float radius,float roundness){
+  float n=max(3.,floor(sides+.5)); float an=PI/n; float R=radius-roundness*.4;
+  float s=u*n; float k=floor(s); float f=s-k;
+  float a0=.5*PI-an-2.*an*k, a1=a0-2.*an;
+  return mix(R*vec2(cos(a0),sin(a0)),R*vec2(cos(a1),sin(a1)),f);
+}`,
+  orb: `vec2 perimOrb(float u,float i,float t,float cnt,float radius,float spacing,float falloff,float flt,float speed){
+  float k=i-(cnt-1.)*.5; float r=radius*pow(falloff,abs(k)+i*.15);
+  vec2 c=vec2(k*spacing,sin(t*speed+i*1.7)*flt+cos(i*2.3)*spacing*.12);
+  float a=TAU*u; return c+r*vec2(cos(a),sin(a));
+}`,
+  blob: `vec2 perimBlob(float u,float i,float t,float radius,float wobble,float lobes,float speed){
+  float a=TAU*u-PI;
+  float def=1.+wobble*(.6*sin(lobes*a+t*speed*1.3)+.4*(sx_noise(vec2(a*1.5+t*speed*.4,t*speed*.3))*2.-1.));
+  return radius*def*vec2(cos(a),sin(a));
+}`,
+};
+export const PERIM_FN: Partial<Record<ShapeType, string>> = {
+  circle: 'perimCircle', box: 'perimBox', polygon: 'perimPolygon', orb: 'perimOrb', blob: 'perimBlob',
 };
 
 export const SHAPE_FN: Record<ShapeType, string> = {

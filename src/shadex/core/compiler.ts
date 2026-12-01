@@ -10,29 +10,44 @@
  *                                  ─(deform: twist/bend/wave/pinch)→ ─(organic warp)→ shape
  */
 import { MAX_INSTANCES, MAX_LIGHTS, MAX_REPEAT, EASES, type Scene, type Layer, type Anim, type Ease } from './ir';
-import { SHAPES, SHADES, GLSL_COMMON, GLSL_SHAPES, GLSL_SHADES, SHAPE_FN, SHADE_FN } from './primitives';
+import { SHAPES, SHADES, GLSL_COMMON, GLSL_SHAPES, GLSL_SHADES, GLSL_PERIM, PERIM_FN, SHAPE_FN, SHADE_FN } from './primitives';
 
 export type Vec3 = [number, number, number];
+/**
+ * Every editable value lives in one of two packed uniform arrays:
+ *   u_pk[] (vec4): numbers, 4 per vector     u_pc[] (vec3): colours, 1 per vector
+ * Mobile GPUs often allow only ~224 uniform vectors; packing uses ~4× fewer than one uniform per value,
+ * and the whole state is uploaded with two calls per frame.
+ */
 export interface UniformBinding {
   name: string;
   type: 'f' | 'v3';
+  slot: number; // float index into u_pk (f) or vector index into u_pc (v3)
   get: (s: Scene) => number | Vec3;
 }
 export interface Compiled {
   source: string;
   uniforms: UniformBinding[];
+  floats: number;   // values in u_pk
+  colors: number;   // vectors in u_pc
+  vectors: number;  // uniform vectors used by the packed state (+ a few built-ins)
   key: string;
 }
 
 export const num = (x: number) => {
   if (!Number.isFinite(x)) return '0.0';
-  const s = Number(x.toFixed(5)).toString();
-  return s.includes('.') || s.includes('e') ? s : `${s}.0`;
+  const v = Number(x.toFixed(5));
+  const s = Math.abs(v).toString();
+  const lit = s.includes('.') || s.includes('e') ? s : `${s}.0`;
+  // negatives are parenthesised: "-(-0.15)" must never become "--0.15"
+  return v < 0 ? `(-${lit})` : lit;
 };
 
-export const hexToLinear = (hex: string): Vec3 => {
+/** hex → working colour. `linear` 1: linear light (gamma 2.2) · 0: display values as-is · between: mixed */
+export const hexToLinear = (hex: string, linear = 1): Vec3 => {
   const h = /^#?([0-9a-f]{6})$/i.exec(hex.trim())?.[1] ?? '000000';
-  return [0, 2, 4].map(i => Math.pow(parseInt(h.slice(i, i + 2), 16) / 255, 2.2)) as Vec3;
+  const g = 1 + 1.2 * Math.min(1, Math.max(0, linear));
+  return [0, 2, 4].map(i => Math.pow(parseInt(h.slice(i, i + 2), 16) / 255, g)) as Vec3;
 };
 
 /* JS twins of sx_ease / sx_anim, so the editor's sliders move exactly like the shader */
@@ -61,7 +76,7 @@ export const animValue = (a: Anim, t: number) =>
 
 /** Anything that changes the shape of the program. Values are not part of it. */
 export function structureKey(s: Scene): string {
-  const lights = (s.lights ?? []).slice(0, MAX_LIGHTS).map(l => l.enabled ? l.kind[0] : '-').join('');
+  const lights = (s.lights ?? []).slice(0, MAX_LIGHTS).map(l => l.enabled ? l.kind[0] + (l.role ?? 'both')[0] : '-').join('');
   const groups = (s.groups ?? []).map(g => `${g.id}:${g.mode}`).join(',');
   const layers = s.layers
     .map(l => l.visible ? `${l.id}/${l.shape.type}/${l.shade.type}/${l.blend}/${l.group ?? ''}/${l.mask?.source ?? ''}/${l.morph?.to ?? ''}/${l.fusion?.copies ? 1 : 0}/${l.fusion?.with ?? ''}` : '-')
@@ -76,9 +91,16 @@ export function compile(scene: Scene, mode: 'runtime' | 'export' = 'runtime'): C
   const uniforms: UniformBinding[] = [];
   const anims = scene.anims ?? {};
   const used = new Set<string>();
+  const exprOf = new Map<string, string>();
+  let nf = 0, nc = 0;
   const uni = (name: string, type: 'f' | 'v3', get: UniformBinding['get']) => {
-    if (!used.has(name)) { used.add(name); uniforms.push({ name, type, get }); }
-    return name;
+    if (!used.has(name)) {
+      used.add(name);
+      const slot = type === 'f' ? nf++ : nc++;
+      uniforms.push({ name, type, slot, get });
+      exprOf.set(name, type === 'f' ? `u_pk[${slot >> 2}].${'xyzw'[slot & 3]}` : `u_pc[${slot}]`);
+    }
+    return exprOf.get(name)!;
   };
   /** a number; if `path` is animated it becomes a ping-pong between min and max over scene time */
   const f = (name: string, get: (s: Scene) => number, path?: string): string => {
@@ -93,8 +115,8 @@ export function compile(scene: Scene, mode: 'runtime' | 'export' = 'runtime'): C
     return uni(name, 'f', get);
   };
   const c = (name: string, get: (s: Scene) => string): string => {
-    if (mode === 'export') return `vec3(${hexToLinear(get(scene)).map(num).join(',')})`;
-    return uni(name, 'v3', s => hexToLinear(get(s)));
+    if (mode === 'export') return `vec3(${hexToLinear(get(scene), scene.finish.linear ?? 1).map(num).join(',')})`;
+    return uni(name, 'v3', s => hexToLinear(get(s), s.finish.linear ?? 1));
   };
 
   /* background ----------------------------------------------------------------------------- */
@@ -146,21 +168,42 @@ ${pts}
   I=${it}; w=I*exp(-2.3*e); col=${col}; H=${hh};
 }`;
   });
-  const callEach = (body: string) => lightIdx.map(({ i }) => `  sx_L${i}(t,p,pos,w,col,H,I); ${body}`).join('\n');
+  const FW = f('u_fw', s => s.field?.warp ?? 0, 'field.warp');
+  const FD = f('u_fd', s => s.field?.detail ?? 0, 'field.detail');
+  const FS = f('u_fsp', s => s.field?.speed ?? 1, 'field.speed');
+  const roleOf = (i: number) => scene.lights[i].role ?? 'both';
+  const edgeSet = lightIdx.filter(({ i }) => roleOf(i) !== 'surface');
+  const surfSet = lightIdx.filter(({ i }) => roleOf(i) !== 'edge');
+  // the field is evaluated at a gently warped point and modulated by fine detail (organic light)
+  const callEach = (set: typeof lightIdx, body: string) => set.map(({ i }) => `  sx_L${i}(t,fp,pos,w,col,H,I); w*=fd; ${body}`).join('\n');
+  const fieldHead = `vec2 fp=sx_fieldP(p,t); float fd=sx_fieldD(p,t);`;
   const lights = `
+vec2 sx_fieldP(vec2 p,float t){
+  if(${FW}<=0.) return p;
+  float tf=t*${FS}; vec2 q=p*7.6;
+  return p+${FW}*(vec2(sx_noise(q+vec2(tf*.07,-tf*.04)),sx_noise(q+vec2(13.7,8.3)+vec2(-tf*.05,tf*.06)))-.5)*2.;
+}
+float sx_fieldD(vec2 p,float t){ return ${FD}>0.?mix(1.,.65+.7*sx_noise(p*8.6+vec2(t*${FS}*.025)),${FD}):1.; }
 ${lightFns.join('\n')}
+// rim & glow field (lights with role both/edge)
 vec4 sx_lights(vec2 p,float t){
-  float sum=0.; vec3 rgb=vec3(0.); vec2 pos; float w,H,I; vec3 col;
-${callEach('sum+=w; rgb+=w*col;')}
+  float sum=0.; vec3 rgb=vec3(0.); vec2 pos; float w,H,I; vec3 col; ${fieldHead}
+${callEach(edgeSet, 'sum+=w; rgb+=w*col;')}
+  return vec4(sum>1e-5?rgb/sum:vec3(0.),sum);
+}
+// surface field (lights with role both/surface: includes interior foci)
+vec4 sx_lightsS(vec2 p,float t){
+  float sum=0.; vec3 rgb=vec3(0.); vec2 pos; float w,H,I; vec3 col; ${fieldHead}
+${callEach(surfSet, 'sum+=w; rgb+=w*col;')}
   return vec4(sum>1e-5?rgb/sum:vec3(0.),sum);
 }
 void sx_litLights(vec2 p,vec3 n,float gloss,float t,out vec3 dif,out vec3 spc){
-  dif=vec3(0.); spc=vec3(0.); vec2 pos; float w,H,I; vec3 col;
-${callEach('{ vec3 L=normalize(vec3(pos-p,max(H,.01))); float att=w+.15*I; dif+=col*max(dot(n,L),0.)*att; vec3 hv=normalize(L+vec3(0.,0.,1.)); spc+=col*pow(max(dot(n,hv),0.),gloss)*att; }')}
+  dif=vec3(0.); spc=vec3(0.); vec2 pos; float w,H,I; vec3 col; ${fieldHead}
+${callEach(surfSet, '{ vec3 L=normalize(vec3(pos-p,max(H,.01))); float att=w+.15*I; dif+=col*max(dot(n,L),0.)*att; vec3 hv=normalize(L+vec3(0.,0.,1.)); spc+=col*pow(max(dot(n,hv),0.),gloss)*att; }')}
 }
 vec3 sx_lightCenter(float t){
-  vec2 p=vec2(0.); vec3 acc=vec3(0.); vec2 pos; float w,H,I; vec3 col;
-${callEach('acc+=vec3(pos*I,I);')}
+  vec2 p=vec2(0.); vec3 acc=vec3(0.); vec2 pos; float w,H,I; vec3 col; vec2 fp=p; float fd=1.;
+${callEach(lightIdx, 'acc+=vec3(pos*I,I);')}
   return acc.z>1e-5?vec3(acc.xy/acc.z,acc.z):vec3(-.6,.8,0.);
 }`;
 
@@ -195,7 +238,7 @@ ${callEach('acc+=vec3(pos*I,I);')}
     const unionInto = (name: string, at: string, k: string) => inst
       ? `Hit ${name}; for(int i=0;i<${MAX_INSTANCES};i++){ if(float(i)>=${shapeArgs[0]}) break; Hit hi=${shapeCall('float(i)', at)}; if(i==0) ${name}=hi; else ${name}=sx_smin(${name},hi,${k},lpx); }`
       : `Hit ${name}=${shapeCall('0.', at)};`;
-    return { code, shapeCall, shapeArgs, tx, ty, rot, scl, unionInto, fuseK, inst };
+    return { code, shapeCall, shapeArgs, tx, ty, rot, scl, unionInto, fuseK, inst, morphTo, morphArgs, morphAmt };
   };
 
   // outline of another layer, evaluated in the caller's symbol space: used by masks and fusion
@@ -234,7 +277,38 @@ ${sp.code}
     const [pa, pb, pc] = [0, 1, 2].map(k => c(u(`pal${k}`), s => L(s).shade.palette[k]));
     const additive = layer.blend === 'add' || layer.blend === 'screen';
     const accumulate = additive ? 'acc+=s;' : 'acc=acc*(1.-s.a)+s;';
-    const shadeCall = `${SHADE_FN[layer.shade.type]}(h,wp,cw,${pa},${pb},${pc},t,${shadeArgs.join(',')})`;
+    const isLit = layer.shade.type === 'lit';
+    const shadeCall = `${SHADE_FN[layer.shade.type]}(h,wp,cw,${pa},${pb},${pc},t,${isLit ? 'gI,gO,' : ''}${shadeArgs.join(',')})`;
+    // spatial glow: integrate the light emitted along the whole outline (lit material, closed shapes)
+    const perimFn = PERIM_FN[layer.shape.type];
+    const perimTo = sp.morphTo ? PERIM_FN[sp.morphTo] : undefined;
+    const perimCall = (u: string, i: string) => {
+      const a = `${perimFn}(${u},${i},t${sp.shapeArgs.length ? ',' + sp.shapeArgs.join(',') : ''})`;
+      return perimTo ? `mix(${a},${perimTo}(${u},${i},t${sp.morphArgs.length ? ',' + sp.morphArgs.join(',') : ''}),clamp(${sp.morphAmt},0.,1.))` : a;
+    };
+    const glowCode = (instExpr: (u: string) => string, cntExpr: string) => !isLit ? '' : !perimFn
+      ? 'vec4 gI=vec4(0.),gO=vec4(0.);'
+      : `vec4 gI=vec4(0.),gO=vec4(0.);
+    { float GS=floor(${shadeArg.glowSamples}+.5);
+      float ri=max(${shadeArg.inner},1e-3), ro=max(${shadeArg.outer},1e-3);
+      // early out: beyond 3× the widest reach the kernel contributes ~nothing (huge win on small/repeated shapes)
+      if(GS>.5 && h.sd*S<3.*max(ri,ro)){
+        float cn=max(${cntExpr},1.), spi=max(GS/cn,1.);
+        for(int k=0;k<96;k++){
+          if(float(k)>=GS) break;
+          float ug=(float(k)+.5)/GS*cn; float ii=floor(ug); float u=fract(ug);
+          vec2 b=${perimCall('u', instExpr('ii'))};
+          vec2 b2=${perimCall('u+1./spi', instExpr('ii'))};
+          float ds=length(b2-b)*S;
+          vec2 bw=go+sx_rot(gr)*((vec2(${sp.tx},${sp.ty})+sx_rot(${sp.rot})*(b*sc))*gs);
+          vec4 L=sx_lights(bw,t);
+          float em=pow(clamp(1.-exp(-L.a*1.1),0.,1.),1.7)*ds;
+          vec2 dv=(p-b)*S; float d2=dot(dv,dv);
+          float wi=em*exp(-d2/(2.*ri*ri))/(2.5066*ri), wo=em*exp(-d2/(2.*ro*ro))/(2.5066*ro);
+          gI+=vec4(L.rgb*wi,wi); gO+=vec4(L.rgb*wo,wo);
+        }
+      }
+    }`;
     const castsShadow = layer.shade.type === 'lit' && !additive;
     const shadowPre = castsShadow
       ? `  vec3 lc=sx_lightCenter(t);
@@ -256,6 +330,7 @@ ${sp.code}
     const hitAndShade = (i: string) => `${shadowOf(i)}
     Hit h=${sp.shapeCall(i)};
     ${fuseWith('h')}
+    ${glowCode(() => i, '1.')}
     ${shadeHit}`;
     const fusedCopies = shape.instanced && !!layer.fusion?.copies;
     const body = fusedCopies
@@ -265,6 +340,7 @@ ${sp.code}
       acc=acc*(1.-sa)+vec4(0.,0.,0.,sa); }` : ''}
     ${sp.unionInto('h', 'p', sp.fuseK)}
     ${fuseWith('h')}
+    ${glowCode(ii => ii, sp.shapeArgs[0])}
     ${shadeHit}
   }`
       : shape.instanced
@@ -332,7 +408,7 @@ vec3 sx_finish(vec3 c,vec2 fc){
   c*=${F('exposure')};
   vec3 tm=c*(1.+c/4.)/(1.+c);
   c=mix(min(c,vec3(1.)),tm,${F('tonemap')});
-  c=pow(max(c,0.),vec3(1./2.2));
+  c=pow(max(c,0.),vec3(1./(1.+1.2*clamp(${F('linear')},0.,1.))));
   c=(c-.5)*${F('contrast')}+.5;
   float l=dot(c,vec3(.2126,.7152,.0722));
   c=mix(vec3(l),c,${F('saturation')});
@@ -344,9 +420,8 @@ vec3 sx_finish(vec3 c,vec2 fc){
   // global speed is never animated (it defines the clock the animations run on)
   const speed = mode === 'export' ? num(scene.speed) : uni('u_speed', 'f', s => s.speed);
 
-  const decls = mode === 'runtime'
-    ? uniforms.map(b => `uniform ${b.type === 'f' ? 'float' : 'vec3'} ${b.name};`).join('\n')
-    : '';
+  const pkVec = Math.max(1, Math.ceil(nf / 4)), pcVec = Math.max(1, nc);
+  const decls = mode === 'runtime' ? `uniform vec4 u_pk[${pkVec}];\nuniform vec3 u_pc[${pcVec}];` : '';
   const visible = scene.layers.filter(l => l.visible || hitSources.has(l.id));
   const shapeTypes = new Set(visible.flatMap(l => l.morph?.to ? [l.shape.type, l.morph.to] : [l.shape.type]));
 
@@ -358,6 +433,7 @@ ${GLSL_COMMON}
 ${background}
 ${lights}
 ${[...shapeTypes].map(t => GLSL_SHAPES[t]).join('\n')}
+${[...shapeTypes].map(t => GLSL_PERIM[t] ?? '').join('\n')}
 ${[...new Set(scene.layers.filter(l => l.visible).map(l => GLSL_SHADES[l.shade.type]))].join('\n')}
 ${hitFns.join('\n')}
 ${layerFns.join('\n')}
@@ -372,5 +448,5 @@ ${calls.join('\n')}
   fragColor=vec4(sx_finish(col,fragCoord),1.);
 }
 `;
-  return { source, uniforms, key: structureKey(scene) };
+  return { source, uniforms, floats: nf, colors: nc, vectors: mode === 'runtime' ? pkVec + pcVec : 0, key: structureKey(scene) };
 }
