@@ -1,6 +1,7 @@
 /** Curves from vector fields (streamlines, RK4), tubes swept along curves, and merging meshes. */
 import { defineOp, type ParamValues } from '../registry';
 import { compileField, compileVField, faceNormals } from '../mesh';
+import { mergeMeshes } from '../geo';
 import { hash } from '../graph';
 import { nump, selp, boolp } from './fields';
 import { hex, ramp } from './mesh';
@@ -142,16 +143,11 @@ defineOp({
   inputs: [{ key: 'mallas', label: 'Mallas', type: 'mesh', multi: true }], output: 'mesh', backends: ['js'], domain: 'puntos', temporal: 'estático', cost: 'ligero', params: [],
   cook: (_c, i): Mesh => {
     const ms = (i.mallas as Mesh[]) ?? []; if (!ms.length) throw new Error('sin mallas que unir');
-    const np = ms.reduce((a, m) => a + m.points.P.data.length, 0), ni = ms.reduce((a, m) => a + m.indices.length, 0);
-    const P = new Float32Array(np), N = new Float32Array(np), Cd = new Float32Array(np), I = new Uint32Array(ni);
-    let po = 0, io = 0;
-    for (const m of ms) {
-      P.set(m.points.P.data, po); N.set(m.points.N.data, po);
-      if (m.points.Cd) Cd.set(m.points.Cd.data, po); else Cd.fill(1, po, po + m.points.P.data.length);
-      const base = po / 3; for (let k = 0; k < m.indices.length; k++) I[io + k] = m.indices[k] + base;
-      po += m.points.P.data.length; io += m.indices.length;
-    }
-    return { kind: 'mesh', points: { P: { size: 3, data: P }, N: { size: 3, data: N }, Cd: { size: 3, data: Cd } }, indices: I, prims: {}, detail: { ...ms[0].detail, parts: ms.length }, source: ms[0].source };
+    const merged = mergeMeshes(ms);
+    // one instanced part survives the join: the rest travels beside it for the exporter
+    const inst = ms.filter(m => m.instances);
+    if (inst.length === 1 && !inst[0].instances!.rest) { const others = ms.filter(m => m !== inst[0]); merged.instances = { ...inst[0].instances!, rest: others.length ? mergeMeshes(others) : undefined }; }
+    return merged;
   },
 });
 

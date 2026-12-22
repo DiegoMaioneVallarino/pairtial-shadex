@@ -7,12 +7,12 @@
 import type { GType, Value } from './types';
 
 export type Backend = 'js' | 'glsl';
-export type Family = 'campo' | 'combinar' | 'dominio' | 'deformar' | 'vectores' | 'rejilla' | 'curvas' | 'malla' | 'escena';
-export const FAMILY_LABEL: Record<Family, string> = { campo: 'Campos', combinar: 'Combinar', dominio: 'Dominio', deformar: 'Deformar', vectores: 'Vectores', rejilla: 'Rejilla', curvas: 'Curvas', malla: 'Malla', escena: 'Escena de shader' };
+export type Family = 'campo' | 'combinar' | 'dominio' | 'deformar' | 'vectores' | 'rejilla' | 'curvas' | 'geometria' | 'atributos' | 'malla' | 'escena';
+export const FAMILY_LABEL: Record<Family, string> = { campo: 'Campos', combinar: 'Combinar', dominio: 'Dominio', deformar: 'Deformar', vectores: 'Vectores', rejilla: 'Rejilla', curvas: 'Curvas', geometria: 'Geometría', atributos: 'Atributos', malla: 'Malla', escena: 'Escena de shader' };
 
 export interface OpParam {
   key: string; label: string;
-  type: 'number' | 'select' | 'color' | 'bool' | 'json' | 'palette';
+  type: 'number' | 'select' | 'color' | 'bool' | 'json' | 'palette' | 'text';
   default: unknown;
   min?: number; max?: number; step?: number;
   options?: string[];
@@ -25,7 +25,10 @@ export interface CookCtx {
   signal?: AbortSignal;
   /** 0..1 progress of the node being cooked */
   progress?: (f: number) => void;
+  /** files embedded in the document (imported models…), by id */
+  assets?: Record<string, Asset>;
 }
+export interface Asset { name: string; type: string; data: string /* base64 */ }
 export type Inputs = Record<string, Value | Value[] | undefined>;
 
 export interface OpDef {

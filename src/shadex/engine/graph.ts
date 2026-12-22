@@ -8,12 +8,12 @@
  * Time is not a cycle: stateful operators (simulation) will carry state explicitly, never by linking a
  * node to itself.
  */
-import { getOp, resolveParams, type CookCtx, type Inputs, type ParamValues } from './registry';
+import { getOp, listOps, resolveParams, type Asset, type CookCtx, type Inputs, type ParamValues } from './registry';
 import { assignable, typeOf, type GType, type Value } from './types';
 
 export interface Link { node: string; data?: Record<string, unknown> }
 export interface GNode { id: string; op: string; params?: ParamValues; inputs?: Record<string, Link | Link[]>; label?: string; pos?: [number, number] }
-export interface GraphDoc { format: 'shadex-graph'; v: number; name: string; seed: string; nodes: GNode[]; output: string; meta?: Record<string, unknown> }
+export interface GraphDoc { format: 'shadex-graph'; v: number; name: string; seed: string; nodes: GNode[]; output: string; meta?: Record<string, unknown>; assets?: Record<string, Asset> }
 export const GRAPH_VERSION = 1;
 
 export const linksOf = (n: GNode): Link[] => Object.values(n.inputs ?? {}).flatMap(l => (Array.isArray(l) ? l : [l]));
@@ -25,7 +25,7 @@ export function migrateGraph(raw: unknown): GraphDoc {
   if (typeof d.v !== 'number' || d.v > GRAPH_VERSION) throw new Error(`Versión de grafo no soportada: ${d.v}`);
   if (!Array.isArray(d.nodes) || typeof d.output !== 'string') throw new Error('Grafo incompleto: faltan nodos o salida');
   // v1 is the first version: future upgrades go here, one step per version
-  return { format: 'shadex-graph', v: GRAPH_VERSION, name: String(d.name ?? 'Sin título'), seed: String(d.seed ?? '1'), nodes: d.nodes.map(n => ({ ...n, params: { ...(n.params ?? {}) }, inputs: { ...(n.inputs ?? {}) } })), output: d.output, meta: d.meta };
+  return { format: 'shadex-graph', v: GRAPH_VERSION, name: String(d.name ?? 'Sin título'), seed: String(d.seed ?? '1'), nodes: d.nodes.map(n => ({ ...n, params: { ...(n.params ?? {}) }, inputs: { ...(n.inputs ?? {}) } })), output: d.output, meta: d.meta, ...(d.assets ? { assets: d.assets } : {}) };
 }
 
 export interface GraphIssue { node?: string; msg: string }
@@ -135,7 +135,7 @@ export class Cooker {
       const ts = now();
       if (hit) { hit.gen = gen; v = hit.v; stats.push({ id, op: n.op, ms: 0, reused: true }); }
       else {
-        const ctx: CookCtx = { seed: doc.seed, signal: opts.signal, progress: f => opts.onNode?.(id, f) };
+        const ctx: CookCtx = { seed: doc.seed, signal: opts.signal, progress: f => opts.onNode?.(id, f), assets: doc.assets };
         try { v = await op.cook(ctx, inputs, resolveParams(op, n.params)); }
         catch (e) { if (opts.signal?.aborted) throw new CookError('Cancelado'); throw new CookError(`${op.label}: ${(e as Error).message}`, id); }
         const t = typeOf(v);
@@ -162,3 +162,53 @@ export function graph(name: string, nodes: GNode[], output: string, seed = '1'):
   return { format: 'shadex-graph', v: GRAPH_VERSION, name, seed, nodes, output };
 }
 export const ln = (node: string, data?: Record<string, unknown>): Link => (data ? { node, data } : { node });
+
+/* editing ------------------------------------------------------------------------------------- */
+const outType = (doc: GraphDoc, id: string): GType | null => { const n = doc.nodes.find(x => x.id === id); return n ? getOp(n.op)?.output ?? null : null; };
+const freshId = (doc: GraphDoc, op: string) => { const base = op.split('.').pop()!.replace(/[^a-z0-9]/gi, '').toLowerCase() || 'nodo'; let k = 1, id = base; while (doc.nodes.some(n => n.id === id)) id = `${base}${++k}`; return id; };
+/** operators that can take the output of `afterId` as one of their inputs */
+export function compatibleOps(doc: GraphDoc, afterId: string) {
+  const t = outType(doc, afterId); if (!t) return [];
+  return listOps().filter(op => op.inputs.some(i => assignable(t, i.type)));
+}
+/**
+ * Insert a new node right after `afterId`: it reads `afterId`, and whatever read `afterId` (and accepts
+ * the new node's type) now reads the new node. Returns a new document and the id of the new node.
+ */
+export function insertAfter(doc: GraphDoc, afterId: string, opId: string, params: ParamValues = {}): { doc: GraphDoc; id: string } {
+  const op = getOp(opId); if (!op) throw new Error(`Operador desconocido: ${opId}`);
+  const t = outType(doc, afterId); if (!t) throw new Error(`No existe el nodo ${afterId}`);
+  const slot = op.inputs.find(i => assignable(t, i.type)); if (!slot) throw new Error(`${op.label} no puede leer ${t}`);
+  const d = structuredClone(doc) as GraphDoc;
+  const id = freshId(d, opId);
+  for (const n of d.nodes) {
+    const nop = getOp(n.op); if (!nop) continue;
+    for (const inp of nop.inputs) {
+      const l = n.inputs?.[inp.key]; if (!l || !assignable(op.output, inp.type)) continue;
+      const fix = (x: Link) => (x.node === afterId ? { ...x, node: id } : x);
+      n.inputs![inp.key] = Array.isArray(l) ? l.map(fix) : fix(l);
+    }
+  }
+  d.nodes.splice(d.nodes.findIndex(n => n.id === afterId) + 1, 0, { id, op: opId, params, inputs: { [slot.key]: slot.multi ? [ln(afterId)] : ln(afterId) } });
+  if (d.output === afterId && assignable(op.output, t)) d.output = id;
+  else if (d.output === afterId) d.output = id;
+  return { doc: d, id };
+}
+/** remove a node; whatever read it reads its first input instead (when the type fits) */
+export function removeNode(doc: GraphDoc, id: string): GraphDoc {
+  const d = structuredClone(doc) as GraphDoc;
+  const gone = d.nodes.find(n => n.id === id); if (!gone) return d;
+  const first = linksOf(gone)[0]?.node;
+  for (const n of d.nodes) {
+    const nop = getOp(n.op); if (!nop || n.id === id) continue;
+    for (const inp of nop.inputs) {
+      const l = n.inputs?.[inp.key]; if (!l) continue;
+      const ok = first && assignable(outType(d, first) ?? 'any', inp.type);
+      if (Array.isArray(l)) { const nl = l.flatMap(x => (x.node === id ? (ok ? [{ ...x, node: first! }] : []) : [x])); if (nl.length) n.inputs![inp.key] = nl; else delete n.inputs![inp.key]; }
+      else if (l.node === id) { if (ok) n.inputs![inp.key] = { ...l, node: first! }; else delete n.inputs![inp.key]; }
+    }
+  }
+  d.nodes = d.nodes.filter(n => n.id !== id);
+  if (d.output === id) d.output = first ?? d.nodes[d.nodes.length - 1]?.id ?? '';
+  return d;
+}

@@ -1,6 +1,7 @@
 /** Mesh operators: surface a field, smooth, colour by attribute, set the material. */
 import { defineOp, type ParamValues } from '../registry';
 import { surfaceNets, taubin, compileField } from '../mesh';
+import { facesOf, starts } from '../geo';
 import { nump, selp } from './fields';
 import type { FieldValue, Mesh } from '../types';
 
@@ -41,13 +42,13 @@ export function ramp(t: number, a: number[], b: number[], c: number[], out: Floa
   const s = u * u * (3 - 2 * u);
   out[o] = x[0] + (y[0] - x[0]) * s; out[o + 1] = x[1] + (y[1] - x[1]) * s; out[o + 2] = x[2] + (y[2] - x[2]) * s;
 }
-export const COLOR_MODES = ['Altura', 'Orientación', 'Oclusión', 'Campo conectado'];
+export const COLOR_MODES = ['Altura', 'Orientación', 'Oclusión', 'Campo conectado', 'Atributo'];
 defineOp({
   id: 'malla.color', label: 'Color por atributo', family: 'malla',
   hint: 'Escribe el atributo de color (Cd) de cada punto desde la altura, la orientación, la oclusión del campo de origen o un campo conectado',
   inputs: [{ key: 'malla', label: 'Malla', type: 'mesh' }, { key: 'campo', label: 'Campo (modo «Campo conectado»)', type: 'field', optional: true }],
   output: 'mesh', backends: ['js'], domain: 'puntos', temporal: 'estático', cost: 'ligero',
-  params: [selp('modo', 'Según', COLOR_MODES, 'Oclusión'), { key: 'paleta', label: 'Paleta', type: 'palette', default: ['#1a1030', '#c2577a', '#ffe2b8'] }, nump('contraste', 'Contraste', 1, 0.2, 4)],
+  params: [selp('modo', 'Según', COLOR_MODES, 'Oclusión'), { key: 'atributo', label: 'Atributo (modo «Atributo»)', type: 'text', default: 'valor' }, { key: 'paleta', label: 'Paleta', type: 'palette', default: ['#1a1030', '#c2577a', '#ffe2b8'] }, nump('contraste', 'Contraste', 1, 0.2, 4)],
   cook: (_c, i, v) => {
     const m = meshIn(i), Pd = m.points.P.data, Nd = m.points.N.data, cnt = Pd.length / 3;
     const [a, b, c] = ((v.paleta as string[]) ?? []).map(hex);
@@ -55,6 +56,13 @@ defineOp({
     const mode = v.modo as string;
     if (mode === 'Altura') for (let k = 0; k < cnt; k++) raw[k] = Pd[k * 3 + 1];
     else if (mode === 'Orientación') for (let k = 0; k < cnt; k++) raw[k] = Nd[k * 3 + 1] * 0.5 + 0.5;
+    else if (mode === 'Atributo') {
+      // a point attribute, or a primitive one averaged onto the points
+      const name = v.atributo as string, pa = m.points[name], fa = m.prims[name];
+      if (pa) for (let k = 0; k < cnt; k++) raw[k] = pa.size === 1 ? pa.data[k] : Math.hypot(...Array.from(pa.data.subarray(k * pa.size, k * pa.size + pa.size)));
+      else if (fa) { const p = facesOf(m), st = starts(p), w = new Float32Array(cnt); for (let f = 0; f < p.counts.length; f++) for (let q = 0; q < p.counts[f]; q++) { const k = p.verts[st[f] + q]; raw[k] += fa.data[f * fa.size]; w[k]++; } for (let k = 0; k < cnt; k++) if (w[k]) raw[k] /= w[k]; }
+      else throw new Error(`no hay atributo «${name}»`);
+    }
     else if (mode === 'Campo conectado') {
       const f = i.campo as FieldValue | undefined; if (!f) throw new Error('conecta un campo para el modo «Campo conectado»');
       const fn = compileField(f); for (let k = 0; k < cnt; k++) raw[k] = fn(Pd[k * 3], Pd[k * 3 + 1], Pd[k * 3 + 2]);

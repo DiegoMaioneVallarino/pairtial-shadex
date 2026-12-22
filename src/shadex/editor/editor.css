@@ -452,3 +452,17 @@
 .sx-geo__seeing { position: absolute; left: 10px; top: 10px; display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 12px; background: rgba(10, 11, 16, .78); font-size: 12px; }
 .sx-geo__canvas[hidden] { display: none; }
 .sx-geo__fam--vectores { background: rgba(255, 150, 80, .2); } .sx-geo__fam--rejilla { background: rgba(120, 220, 200, .2); } .sx-geo__fam--curvas { background: rgba(255, 240, 120, .2); }
+
+.sx-geo__x { font-size: 14px; line-height: 1; padding: 0 7px; border-radius: 99px; border: 1px solid transparent; background: transparent; color: inherit; cursor: pointer; opacity: .45; }
+.sx-geo__x:hover { opacity: 1; border-color: var(--line); }
+.sx-geo__row--wire .sx-select { width: 100%; font-size: 12px; }
+.sx-geo__nodefoot { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
+.sx-geo__nodefoot .sx-select { flex: 1; font-size: 12px; }
+.sx-geo__out { font-size: 11px; opacity: .6; padding: 0 6px; }
+.sx-geo__addfree .sx-select { width: 100%; }
+.sx-geo__text { width: 100%; font: 12px/1.35 ui-monospace, monospace; background: rgba(255,255,255,.05); color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; resize: vertical; }
+.sx-geo__row:has(.sx-geo__text) { grid-template-columns: 1fr 2fr; }
+.sx-geo__wirebtn { position: absolute; right: 10px; top: 10px; }
+.sx-geo__wirebtn.is-on { background: rgba(255,255,255,.18); }
+.sx-geo__wirebtn[hidden], .sx-geo__inst[hidden] { display: none; }
+.sx-geo__fam--geometria { background: rgba(255, 196, 120, .22); } .sx-geo__fam--atributos { background: rgba(160, 200, 255, .22); }

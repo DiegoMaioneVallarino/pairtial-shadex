@@ -148,7 +148,7 @@ export async function extractSurface(vals: Float32Array, N: number, B: number, f
     if ((k & 15) === 15) { o.progress?.(0.6 + (k / N) * 0.25); if (o.signal?.aborted) throw new Error('Cancelado'); await yieldNow(); }
   }
   // one quad per crossed edge, wound so the front faces outwards (towards positive values)
-  const idx: number[] = [];
+  const idx: number[] = [], quadVerts: number[] = [];
   const cell = (i: number, j: number, k: number) => cellVert[i + N * (j + N * k)];
   const quad = (a: number, b: number, c: number, d: number, flip: boolean) => {
     if (a < 0 || b < 0 || c < 0 || d < 0) return;
@@ -156,6 +156,7 @@ export async function extractSurface(vals: Float32Array, N: number, B: number, f
     const tri = d02 <= d13 ? [a, b, c, a, c, d] : [a, b, d, b, c, d];
     if (flip) for (let q = 0; q < 6; q += 3) { const t = tri[q + 1]; tri[q + 1] = tri[q + 2]; tri[q + 2] = t; }
     idx.push(...tri);
+    quadVerts.push(...(flip ? [a, d, c, b] : [a, b, c, d]));
   };
   for (let k = 0; k < S; k++) for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
     const inside = at(i, j, k) < 0;
@@ -167,7 +168,7 @@ export async function extractSurface(vals: Float32Array, N: number, B: number, f
   const P32 = new Float32Array(pos);
   const N32 = fn ? gradientNormals(fn, P32, h * 0.5) : gradientNormals(latticeSampler(vals, N, B), P32, h * 0.75);
   o.progress?.(1);
-  return { kind: 'mesh', points: { P: { size: 3, data: P32 }, N: { size: 3, data: N32 } }, indices: new Uint32Array(idx), prims: {}, detail: { resolution: N, extent: B, method: 'surface-nets' } };
+  return { kind: 'mesh', points: { P: { size: 3, data: P32 }, N: { size: 3, data: N32 } }, indices: new Uint32Array(idx), polys: { counts: new Uint32Array(quadVerts.length / 4).fill(4), verts: new Uint32Array(quadVerts) }, prims: {}, detail: { resolution: N, extent: B, method: 'surface-nets' } };
 }
 /** trilinear interpolation of a lattice (clamped at the borders) */
 export function latticeSampler(vals: Float32Array, N: number, B: number, comps = 1, comp = 0): FieldFn {
@@ -233,8 +234,11 @@ export function inspectMesh(m: Mesh): MeshReport {
   const p = m.points.P.data, I = m.indices;
   const edges = new Map<number, number>();
   let volume = 0, degenerate = 0;
+  // points at the same position (UV seams, hard-edge splits) count as one for the topology checks
+  const weld = new Uint32Array(p.length / 3), seen = new Map<string, number>();
+  for (let i = 0; i < weld.length; i++) { const k = `${Math.round(p[i * 3] * 1e5)},${Math.round(p[i * 3 + 1] * 1e5)},${Math.round(p[i * 3 + 2] * 1e5)}`; let w = seen.get(k); if (w === undefined) { w = i; seen.set(k, i); } weld[i] = w; }
   for (let t = 0; t < I.length; t += 3) {
-    const a = I[t], b = I[t + 1], c = I[t + 2];
+    const a = weld[I[t]], b = weld[I[t + 1]], c = weld[I[t + 2]];
     if (a === b || b === c || a === c) degenerate++;
     for (const [u, v] of [[a, b], [b, c], [c, a]]) { const k = u < v ? u * 4294967296 + v : v * 4294967296 + u; edges.set(k, (edges.get(k) ?? 0) + 1); }
     const ax = p[a * 3], ay = p[a * 3 + 1], az = p[a * 3 + 2], bx = p[b * 3], by = p[b * 3 + 1], bz = p[b * 3 + 2], cx = p[c * 3], cy = p[c * 3 + 1], cz = p[c * 3 + 2];

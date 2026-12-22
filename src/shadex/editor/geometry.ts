@@ -48,13 +48,15 @@ export function buildGeometryLab(o: GeoLabOptions): { el: HTMLElement; dispose()
   posIn.addEventListener('input', () => { if (!fview) return; fview.setSlice(fview.axis, parseFloat(posIn.value) * fview.extent); refreshRange(); });
   const sliceBar = h('div', { class: 'sx-geo__slice', hidden: true }, h('span', { class: 'sx-dim' }, 'Corte'), ...axisBtns, posIn, play, sliceInfo);
   const seeing = h('div', { class: 'sx-geo__seeing', hidden: true });
-  stage.append(sliceBar, seeing);
+  const wireBtn = h('button', { class: 'sx-chip sx-geo__wirebtn', title: 'Ver las aristas de los polígonos', onclick: () => { viewer.wire = !viewer.wire; wireBtn.classList.toggle('is-on', viewer.wire); viewer.draw(); } }, 'Aristas');
+  stage.append(sliceBar, seeing, wireBtn);
   const ensureField = () => {
     if (!fview) { fview = new FieldView(stage); fview.onInfo = t => { sliceInfo.dataset.t = t; }; stage.insertBefore(fview.canvas, bar); }
     return fview;
   };
   const showMode = (mode: 'mesh' | 'field') => {
     viewer.canvas.hidden = mode !== 'mesh';
+    wireBtn.hidden = mode !== 'mesh';
     if (fview) fview.canvas.hidden = mode !== 'field';
     sliceBar.hidden = mode !== 'field';
     chip.textContent = mode === 'mesh' ? 'Arrastra para girar · rueda para acercar · doble clic: girar solo' : 'Corte del campo: elige el plano y desplázalo';
@@ -69,7 +71,7 @@ export function buildGeometryLab(o: GeoLabOptions): { el: HTMLElement; dispose()
   const src = h('select', { class: 'sx-select', 'aria-label': 'Origen' },
     h('optgroup', { label: 'Plantillas' }, ...Object.entries(en.TEMPLATES).map(([k, t]) => h('option', { value: `tpl:${k}`, title: t.hint }, t.label))),
     journey.length ? h('optgroup', { label: 'Desde mi escena' }, ...journey.map(l => h('option', { value: `viaje:${l.id}` }, `${l.name} (Viaje fractal)`))) : null,
-    h('option', { value: 'importado', disabled: true }, 'Grafo importado')) as HTMLSelectElement;
+    h('option', { value: 'importado', disabled: true }, 'Grafo o modelo importado'), h('option', { value: 'editado', disabled: true }, 'Grafo editado')) as HTMLSelectElement;
   const load = (key: string) => {
     if (key.startsWith('tpl:')) st.doc = en.template(key.slice(4));
     else if (key.startsWith('viaje:')) { const l = o.scene.layers.find(x => x.id === key.slice(6)); st.doc = l ? en.graphFromViajeLayer(l) : null; }
@@ -95,6 +97,12 @@ export function buildGeometryLab(o: GeoLabOptions): { el: HTMLElement; dispose()
       const pal = [...(cur as string[])];
       return row(h('span', { class: 'sx-geo__pal' }, ...pal.map((c, i) => h('input', { type: 'color', value: c, 'aria-label': `${p.label} ${i + 1}`, oninput: (e: Event) => { pal[i] = (e.target as HTMLInputElement).value; set([...pal]); } }))));
     }
+    if (p.type === 'text') {
+      const long = /puntos|recurso/.test(p.key);
+      const t = h(long ? 'textarea' : 'input', { class: 'sx-geo__text', value: String(cur ?? ''), rows: long ? 2 : undefined, spellcheck: false,
+        oninput: (e: Event) => set((e.target as HTMLInputElement).value) }) as HTMLInputElement;
+      return row(t);
+    }
     return null;   // json parameters are not edited here
   };
   const inspected = () => (st.doc && st.inspect && st.doc.nodes.some(n => n.id === st.inspect) ? st.inspect : st.doc?.output ?? '');
@@ -105,12 +113,56 @@ export function buildGeometryLab(o: GeoLabOptions): { el: HTMLElement; dispose()
       const op = en.getOp(node.op); if (!op) continue;
       const ctrls = op.params.map(p => control(node, p)).filter(Boolean) as HTMLElement[];
       const ins = op.inputs.map(i => { const l = node.inputs?.[i.key]; const ls = l === undefined ? [] : Array.isArray(l) ? l : [l]; return ls.map(x => x.node).join(', '); }).filter(Boolean).join(' · ');
-      nodesBox.append(h('details', { class: 'sx-geo__node', open: ctrls.length > 0 && op.family !== 'malla' || node.op === 'malla.color' || node.op === 'malla.superficie', 'data-node': node.id },
+      // inputs: which node feeds each one (only nodes whose output fits)
+      const wires = op.inputs.map(inp => {
+        const l = node.inputs?.[inp.key], cur = l === undefined ? [] : Array.isArray(l) ? l : [l];
+        const fits = st.doc!.nodes.filter(x => x.id !== node.id && en.assignable(en.getOp(x.op)?.output ?? 'any', inp.type));
+        const sel = h('select', { class: 'sx-select sx-geo__wire', 'aria-label': `Entrada ${inp.label}`, onchange: (e: Event) => {
+          const val = (e.target as HTMLSelectElement).value, d = structuredClone(st.doc!) as en.GraphDoc, nd = d.nodes.find(x => x.id === node.id)!;
+          nd.inputs = { ...(nd.inputs ?? {}) };
+          if (val === '') delete nd.inputs[inp.key];
+          else if (inp.multi) nd.inputs[inp.key] = [...cur, en.ln(val)];
+          else nd.inputs[inp.key] = en.ln(val);
+          commit(d);
+        } },
+          h('option', { value: '' }, inp.multi ? (cur.length ? '(vaciar)' : '(ninguna)') : '(ninguna)'),
+          ...fits.map(x => h('option', { value: x.id }, inp.multi ? `+ ${x.id}` : x.id))) as HTMLSelectElement;
+        sel.value = inp.multi ? (cur.length ? '__keep' : '') : (cur[0]?.node ?? '');
+        if (inp.multi && cur.length) { sel.prepend(h('option', { value: '__keep', disabled: true }, cur.map(x => x.node).join(' + '))); sel.value = '__keep'; }
+        return h('label', { class: 'sx-geo__row sx-geo__row--wire' }, h('span', { class: 'sx-geo__lbl' }, `← ${inp.label}${inp.optional ? '' : ' *'}`), sel);
+      });
+      const addSel = h('select', { class: 'sx-select sx-geo__add', 'aria-label': `Añadir después de ${node.id}`, onchange: (e: Event) => {
+        const opId = (e.target as HTMLSelectElement).value; if (!opId) return;
+        try { const r = en.insertAfter(st.doc!, node.id, opId); st.inspect = r.id === r.doc.output ? null : r.id; commit(r.doc); } catch (err) { o.toast((err as Error).message); }
+      } }, h('option', { value: '' }, '+ Añadir después…'), ...groupedOps(en.compatibleOps(st.doc, node.id))) as HTMLSelectElement;
+      const remove = h('button', { class: 'sx-geo__x', title: 'Quitar este nodo (lo que lo leía pasa a leer su entrada)', 'aria-label': `Quitar ${node.id}`,
+        onclick: (e: Event) => { e.preventDefault(); e.stopPropagation(); if (st.doc!.nodes.length < 2) return; commit(en.removeNode(st.doc!, node.id)); } }, '×');
+      nodesBox.append(h('details', { class: 'sx-geo__node', open: ctrls.length > 0 && op.family !== 'malla' || node.op === 'malla.color' || node.op === 'malla.superficie' || node.id === st.inspect, 'data-node': node.id },
         h('summary', { title: en.contractText(op) }, h('span', { class: `sx-geo__fam sx-geo__fam--${op.family}` }, en.FAMILY_LABEL[op.family]), h('strong', {}, op.label), h('span', { class: 'sx-dim' }, ` ${node.id}${ins ? ' ← ' + ins : ''}`),
           h('button', { class: 'sx-geo__see' + (inspected() === node.id ? ' is-on' : ''), title: 'Ver el resultado de este nodo', 'aria-label': `Ver ${node.id}`,
-            onclick: (e: Event) => { e.preventDefault(); e.stopPropagation(); st.inspect = node.id === st.doc!.output ? null : node.id; renderNodes(); schedule(0); } }, 'Ver')),
-        ...ctrls));
+            onclick: (e: Event) => { e.preventDefault(); e.stopPropagation(); st.inspect = node.id === st.doc!.output ? null : node.id; renderNodes(); schedule(0); } }, 'Ver'), remove),
+        ...wires, ...ctrls, h('div', { class: 'sx-geo__nodefoot' }, addSel,
+          node.id !== st.doc.output ? h('button', { class: 'sx-chip', title: 'Que este nodo sea el resultado del grafo', onclick: () => { const d = structuredClone(st.doc!) as en.GraphDoc; d.output = node.id; st.inspect = null; commit(d); } }, 'Hacer salida') : h('span', { class: 'sx-geo__out' }, 'salida'))));
     }
+    // a node with no inputs (primitive, curve, field), unconnected: wire it from another node's inputs
+    nodesBox.append(h('div', { class: 'sx-geo__addfree' }, h('select', { class: 'sx-select', 'aria-label': 'Añadir un nodo nuevo', onchange: (e: Event) => {
+      const opId = (e.target as HTMLSelectElement).value; if (!opId) return;
+      const d = structuredClone(st.doc!) as en.GraphDoc, base = opId.split('.').pop()!.replace(/[^a-z0-9]/gi, '').toLowerCase();
+      let id = base, k = 1; while (d.nodes.some(x => x.id === id)) id = `${base}${++k}`;
+      d.nodes.push({ id, op: opId, params: {}, inputs: {} }); st.inspect = id; commit(d);
+    } }, h('option', { value: '' }, '+ Nodo nuevo (generador)…'), ...groupedOps(en.listOps().filter(x => !x.inputs.some(i => !i.optional) && x.family !== 'escena')))));
+  };
+  /** replace the document after an edit; problems are shown, the cook decides */
+  const commit = (d: en.GraphDoc) => {
+    st.doc = d; st.source = st.source.startsWith('editado') ? st.source : 'editado'; src.value = 'editado';
+    renderNodes();
+    const issues = en.validateGraph(d);
+    warn.textContent = issues.length ? `Falta conectar: ${issues.map(x => x.msg).join(' · ')}` : en.graphWarnings(d).map(w => w.msg).join(' · ');
+    if (!issues.length) schedule(0);
+  };
+  const groupedOps = (ops: en.OpDef[]) => {
+    const fam = new Map<string, en.OpDef[]>(); for (const op of ops) (fam.get(op.family) ?? fam.set(op.family, []).get(op.family)!).push(op);
+    return [...fam].map(([f, list]) => h('optgroup', { label: en.FAMILY_LABEL[f as en.Family] }, ...list.map(op => h('option', { value: op.id, title: op.hint ?? '' }, op.label))));
   };
 
   /* cooking: debounced, cancellable, incremental ------------------------------------------- */
@@ -152,12 +204,14 @@ export function buildGeometryLab(o: GeoLabOptions): { el: HTMLElement; dispose()
       } else mesh = val;
       showMode('mesh');
       last = mesh;
+      instLabel.hidden = !mesh.instances; if (mesh.instances && !instOpt.dataset.touched) instOpt.checked = true;
       viewer.setMesh(mesh);
       if (val.kind === 'curves') { stats.replaceChildren(h('span', {}, `${fmt(val.offsets.length - 1)} curvas · ${fmt(val.points.length / 3)} puntos (vistas como tubos finos)`), timing); return; }
+      if (!mesh.indices.length) { stats.replaceChildren(h('span', {}, `${fmt(mesh.points.P.data.length / 3)} puntos sueltos (sin caras): conéctalos a «Copiar a puntos»`), timing); return; }
       const rep = en.inspectMesh(mesh);
       const integ = rep.nan ? 'valores NaN' : rep.boundaryEdges ? `${fmt(rep.boundaryEdges)} bordes abiertos` : 'cerrada';
       stats.replaceChildren(
-        h('span', {}, `${fmt(rep.points)} puntos · ${fmt(rep.triangles)} triángulos`),
+        h('span', {}, `${fmt(rep.points)} puntos · ${mesh.polys ? `${fmt(en.faceCount(mesh))} caras · ` : ''}${fmt(rep.triangles)} triángulos${mesh.points.uv ? ' · UV' : ''}${mesh.instances ? ` · ${fmt(mesh.instances.trs.length / 10)} copias` : ''}`),
         timing,
         h('span', { title: 'Aristas compartidas por más de dos triángulos: aparecen donde la forma es más fina que una celda' }, `Malla ${integ}${rep.nonManifoldEdges ? ` · ${fmt(rep.nonManifoldEdges)} aristas finas` : ''}`));
     } catch (e) {
@@ -174,10 +228,22 @@ export function buildGeometryLab(o: GeoLabOptions): { el: HTMLElement; dispose()
   const exportMesh = async (kind: 'glb' | 'obj') => {
     if (!last || !st.doc) return;
     const name = slug(st.doc.name);
-    const data = kind === 'glb' ? en.toGLB(last, st.doc.name) : new TextEncoder().encode(en.toOBJ(last, name));
+    const data = kind === 'glb' ? en.toGLB(last, st.doc.name, { instances: instOpt.checked && !!last.instances }) : new TextEncoder().encode(en.toOBJ(last, name));
     const r = await saveBinary(`${name}.${kind}`, data);
     o.toast(r.status === 'saved' ? `Guardado: ${r.as}` : r.status === 'declined' ? 'Descarga cancelada' : 'No se pudo descargar aquí');
   };
+  const instOpt = h('input', { type: 'checkbox', onchange: () => { instOpt.dataset.touched = '1'; } }) as HTMLInputElement;
+  const instLabel = h('label', { class: 'sx-check sx-geo__inst', hidden: true, title: 'Las copias van como instancias de GPU (EXT_mesh_gpu_instancing): archivo mucho más ligero; Blender, three.js y Babylon lo leen' }, instOpt, 'Copias como instancias');
+  const model = h('input', { type: 'file', accept: '.obj,.glb,.gltf', hidden: true, onchange: async (e: Event) => {
+    const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return;
+    if (f.size > 40 * 1024 * 1024) { o.toast('El modelo pesa más de 40 MB: redúcelo antes de importarlo'); return; }
+    try {
+      const doc = en.importGraph(f.name, en.toBase64(new Uint8Array(await f.arrayBuffer())));
+      st.doc = doc; st.source = 'importado'; src.value = 'importado'; st.inspect = null; viewer.reframe = true; renderNodes(); schedule(0);
+      o.toast(`Modelo importado: ${f.name}. Añade nodos después de «modelo» para transformarlo.`);
+    } catch (err) { o.toast((err as Error).message); }
+    (e.target as HTMLInputElement).value = '';
+  } }) as HTMLInputElement;
   const exportGraph = async () => { if (!st.doc) return; const r = await saveFile(`${slug(st.doc.name)}.shadex-grafo.json`, JSON.stringify(st.doc, null, 2)); o.toast(r === 'saved' ? 'Grafo guardado' : 'No se pudo descargar'); };
   const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async (e: Event) => {
     const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return;
@@ -196,7 +262,8 @@ export function buildGeometryLab(o: GeoLabOptions): { el: HTMLElement; dispose()
       h('button', { class: 'sx-btn sx-btn--primary', onclick: () => void exportMesh('glb') }, 'Exportar .glb'),
       h('button', { class: 'sx-btn', onclick: () => void exportMesh('obj') }, '.obj'),
       h('button', { class: 'sx-btn', title: 'El documento del grafo: se puede volver a abrir aquí o cocinar sin editor', onclick: () => void exportGraph() }, 'Grafo .json'),
-      h('button', { class: 'sx-btn', onclick: () => file.click() }, 'Importar grafo'), file));
+      h('button', { class: 'sx-btn', onclick: () => file.click() }, 'Importar grafo'), file,
+      h('button', { class: 'sx-btn', title: 'Un modelo .obj, .glb o .gltf: queda guardado dentro del grafo', onclick: () => model.click() }, 'Importar modelo'), model, instLabel));
   const el = h('div', { class: 'sx-geo' }, side, h('div', { class: 'sx-geo__main' }, stage, stats, warn));
   if (viewer.error) stats.textContent = viewer.error;
   if (st.doc) { src.value = st.source; renderNodes(); schedule(0); } else load(journey.length ? `viaje:${journey[0].id}` : 'tpl:giroide');

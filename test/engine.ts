@@ -77,7 +77,7 @@ for (const [k, t] of Object.entries(en.TEMPLATES)) {
   log(`  ${k.padEnd(11)} ${String(ir.points).padStart(7)} pts ${String(ir.triangles).padStart(7)} tri · ${(glb.length / 1024).toFixed(0).padStart(5)} KB · ${r.ms.toFixed(0)} ms · no-variedad ${ir.nonManifoldEdges}`);
 }
 const obj = en.toOBJ((rs.value as en.Mesh));
-ok(obj.split('\n').filter(l => l.startsWith('f ')).length === rep.triangles, 'OBJ con todas las caras');
+ok(obj.split('\n').filter(l => l.startsWith('f ')).length === en.faceCount(rs.value as en.Mesh), 'OBJ con todas las caras (cuadriláteros incluidos)');
 
 // 8 documents: serialise, migrate, reject the future
 const json = JSON.stringify(doc);

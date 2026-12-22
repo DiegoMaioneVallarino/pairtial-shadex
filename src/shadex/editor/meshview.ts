@@ -7,15 +7,16 @@ import type { Mesh } from '../engine/types';
 
 const VS = `#version 300 es
 in vec3 aP; in vec3 aN; in vec3 aC;
-uniform mat4 uMVP; uniform mat4 uM;
+uniform mat4 uMVP; uniform mat4 uM; uniform float uPt;
 out vec3 vN; out vec3 vC; out vec3 vW;
-void main(){ vN=mat3(uM)*aN; vC=aC; vW=(uM*vec4(aP,1.)).xyz; gl_Position=uMVP*vec4(aP,1.); }`;
+void main(){ vN=mat3(uM)*aN; vC=aC; vW=(uM*vec4(aP,1.)).xyz; gl_Position=uMVP*vec4(aP,1.); gl_PointSize=uPt; }`;
 const FS = `#version 300 es
 precision highp float;
 in vec3 vN; in vec3 vC; in vec3 vW;
-uniform vec3 uEye; uniform vec3 uBase; uniform float uMetal; uniform float uRough; uniform float uWire;
+uniform vec3 uEye; uniform vec3 uBase; uniform float uMetal; uniform float uRough; uniform float uWire; uniform float uFlat;
 out vec4 o;
 void main(){
+  if(uFlat>.5){ o=vec4(uBase,1.); return; }   // wire overlay / points
   vec3 n=normalize(vN); if(!gl_FrontFacing) n=-n;
   vec3 v=normalize(uEye-vW);
   vec3 alb=vC*uBase;
@@ -53,6 +54,12 @@ export class MeshViewer {
   private vao: WebGLVertexArrayObject | null = null;
   private bufs: WebGLBuffer[] = [];
   private count = 0;
+  private lineCount = 0;
+  private pointCount = 0;
+  private lineBuf: WebGLBuffer | null = null;
+  private triBuf: WebGLBuffer | null = null;
+  /** draw the polygon edges over the surface */
+  wire = false;
   private radius = 2;
   private yaw = 0.7; private pitch = 0.35; private dist = 3.2;
   private auto = true;
@@ -107,9 +114,20 @@ export class MeshViewer {
     const C = m.points.Cd?.data ?? new Float32Array(cnt * 3).fill(0.8);
     this.vao = gl.createVertexArray(); gl.bindVertexArray(this.vao);
     this.bufs = [P, m.points.N.data, C].map((d, i) => { const b = gl.createBuffer()!; gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 0, 0); return b; });
-    const ib = gl.createBuffer()!; gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.indices, gl.STATIC_DRAW); this.bufs.push(ib);
+    const ib = gl.createBuffer()!; gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.indices, gl.STATIC_DRAW); this.bufs.push(ib); this.triBuf = ib;
     gl.bindVertexArray(null);
     this.count = m.indices.length;
+    this.pointCount = this.count ? 0 : cnt;
+    // polygon edges (quads stay quads), each once
+    if (this.lineBuf) gl.deleteBuffer(this.lineBuf);
+    const counts = m.polys ? m.polys.counts : new Uint32Array(m.indices.length / 3).fill(3), verts = m.polys ? m.polys.verts : m.indices;
+    const seen = new Set<number>(), lines: number[] = []; let o = 0;
+    for (let f = 0; f < counts.length && lines.length < 6e6; f++) { const c = counts[f]; for (let k = 0; k < c; k++) { const a = verts[o + k], b = verts[o + (k + 1) % c], key = a < b ? a * 4294967296 + b : b * 4294967296 + a; if (!seen.has(key)) { seen.add(key); lines.push(a, b); } } o += c; }
+    gl.bindVertexArray(this.vao);
+    this.lineBuf = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.lineBuf); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(lines), gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+    gl.bindVertexArray(null);
+    this.lineCount = lines.length;
     let r = 0; for (let i = 0; i < P.length; i += 3) r = Math.max(r, Math.hypot(P[i], P[i + 1], P[i + 2]));
     this.radius = r || 1;
     if (this.reframe || this.dist < this.radius * 0.6 || this.dist > this.radius * 8) { this.dist = this.radius * 2.7; this.reframe = false; }
@@ -123,7 +141,7 @@ export class MeshViewer {
     if (c.width !== w || c.height !== hh) { c.width = w; c.height = hh; }
     gl.viewport(0, 0, w, hh);
     gl.clearColor(0.035, 0.038, 0.055, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    if (!this.count || !this.vao) return;
+    if ((!this.count && !this.pointCount) || !this.vao) return;
     gl.enable(gl.DEPTH_TEST);
     const e = [Math.cos(this.pitch) * Math.sin(this.yaw) * this.dist, Math.sin(this.pitch) * this.dist, Math.cos(this.pitch) * Math.cos(this.yaw) * this.dist];
     const aspect = w / hh, fovY = aspect < 1 ? 2 * Math.atan(Math.tan(0.375) / aspect) : 0.75;   // keep the object inside a tall viewer too
@@ -133,7 +151,22 @@ export class MeshViewer {
     gl.uniformMatrix4fv(u('uMVP'), false, mvp); gl.uniformMatrix4fv(u('uM'), false, I4);
     gl.uniform3fv(u('uEye'), e); gl.uniform3fv(u('uBase'), this.mat.base); gl.uniform1f(u('uMetal'), this.mat.metal); gl.uniform1f(u('uRough'), this.mat.rough);
     gl.bindVertexArray(this.vao);
-    gl.drawElements(gl.TRIANGLES, this.count, gl.UNSIGNED_INT, 0);
+    gl.uniform1f(u('uFlat'), 0); gl.uniform1f(u('uPt'), 1);
+    if (this.pointCount) {
+      // a point cloud (scattered points): dots
+      gl.uniform1f(u('uFlat'), 1); gl.uniform3f(u('uBase'), 0.95, 0.75, 0.4); gl.uniform1f(u('uPt'), Math.max(2, Math.min(w, hh) / 260));
+      gl.drawArrays(gl.POINTS, 0, this.pointCount);
+    } else {
+      if (this.wire) { gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1); }
+      gl.drawElements(gl.TRIANGLES, this.count, gl.UNSIGNED_INT, 0);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+      if (this.wire && this.lineBuf) {
+        gl.uniform1f(u('uFlat'), 1); gl.uniform3f(u('uBase'), 0.08, 0.09, 0.12);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.lineBuf);
+        gl.drawElements(gl.LINES, this.lineCount, gl.UNSIGNED_INT, 0);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.triBuf);   // the index buffer is VAO state: put the triangles back
+      }
+    }
     gl.bindVertexArray(null);
   }
   dispose() {

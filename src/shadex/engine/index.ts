@@ -13,15 +13,21 @@ import './ops/noise';
 import './ops/vectors';
 import './ops/grid';
 import './ops/flow';
+import './ops/geometry';
+import './ops/edit';
 import './ops/scene';
-import { graph, ln, type GraphDoc, type GNode } from './graph';
+import { graph, ln, hash, type GraphDoc, type GNode } from './graph';
 import { VIAJE_GEOS, VIAJE_GEO_INDEX } from './ops/fields';
 import type { Layer } from '../core/ir';
 
 export * from './types';
 export * from './registry';
 export * from './graph';
-export { toGLB, toOBJ, readGLB } from './exporters';
+export { toGLB, toOBJ, readGLB, computeTangents, type GLBOptions } from './exporters';
+export { parseOBJ, parseGLTF, parseModel, toBase64, fromBase64 } from './importers';
+export { decimate } from './decimate';
+export { buildMesh, facesOf, faceCount, eulerCharacteristic, mergeMeshes, GROUP } from './geo';
+export { parsePoints, formatPoints } from './curvemath';
 export { surfaceNets, taubin, inspectMesh, compileField, compileVField, sampleLattice, extractSurface, latticeSampler, type MeshReport } from './mesh';
 export { toGLSL, toJS, toJSVec, toJSSource, usesTime, P as POSITION, TIME } from './expr';
 export { WORLEY_MODES } from './noise';
@@ -166,8 +172,85 @@ export const TEMPLATES: Record<string, { label: string; hint: string; make: () =
     { id: 'recorte', op: 'comb.interseccion', params: { suavidad: 0 }, inputs: { a: ln('bajar'), b: ln('bloque') } },
     ...finish('recorte', ['#04202e', '#2a8fa3', '#e8fbff'], 144, 1, 'Altura', 0.1, 0.2),
   ], 'material') },
+  /* Phase III: explicit geometry ----------------------------------------------------------- */
+  jarron: { label: 'Jarrón con relieve', hint: 'Perfil Catmull-Rom revolucionado, banda en relieve por ruido y tachas copiadas sobre ella', make: () => graph('Jarrón con relieve', [
+    { id: 'perfil', op: 'curva.puntos', params: { puntos: '0, -1; 0.5, -0.97; 0.72, -0.6; 0.62, -0.1; 0.34, 0.45; 0.3, 0.75; 0.45, 1', tipo: 'Catmull-Rom (pasa por los puntos)', muestras: 14 } },
+    { id: 'revolucion', op: 'geo.revolucion', params: { segmentos: 96 }, inputs: { perfil: ln('perfil') } },
+    { id: 'banda', op: 'geo.grupo', params: { nombre: 'banda', nivel: 'caras', modo: 'Rango en un eje', eje: 'y', desde: -0.62, hasta: -0.08 }, inputs: { malla: ln('revolucion') } },
+    { id: 'ruido', op: 'campo.worley', params: { frecuencia: 7, modo: 'Bordes (F2 − F1)' } },
+    { id: 'relieve', op: 'geo.desplazar', params: { amplitud: 0.06, centro: 0.15, grupo: 'banda' }, inputs: { malla: ln('banda'), campo: ln('ruido') } },
+    { id: 'normales', op: 'geo.normales', params: { corte: 60 }, inputs: { malla: ln('relieve') } },
+    { id: 'color', op: 'malla.color', params: { modo: 'Altura', paleta: ['#5a2414', '#c06a3e', '#f0c79a'] }, inputs: { malla: ln('normales') } },
+    { id: 'puntos', op: 'puntos.dispersar', params: { cantidad: 90, grupo: 'banda', escalaMin: 0.7, escalaMax: 1.3 }, inputs: { malla: ln('relieve') } },
+    { id: 'tacha', op: 'geo.esfera', params: { radio: 0.03, filas: 8, columnas: 12 } },
+    { id: 'oro', op: 'malla.color', params: { modo: 'Orientación', paleta: ['#5c3b06', '#d9a441', '#fff2c4'] }, inputs: { malla: ln('tacha') } },
+    { id: 'copiar', op: 'geo.copiar', params: { escala: 1 }, inputs: { pieza: ln('oro'), puntos: ln('puntos') } },
+    { id: 'unir', op: 'malla.unir', inputs: { mallas: [ln('color'), ln('copiar')] } },
+    { id: 'material', op: 'malla.material', params: { metalico: 0.15, rugosidad: 0.5 }, inputs: { malla: ln('unir') } },
+  ], 'material') },
+  panel: { label: 'Bloque de paneles', hint: 'Caja subdividida, caras al azar extruidas con borde y vueltas a hundir: el clásico de modelado procedural', make: () => graph('Bloque de paneles', [
+    { id: 'caja', op: 'geo.caja', params: { x: 1.6, y: 1.6, z: 1.6, div: 7 } },
+    { id: 'azar', op: 'geo.grupo', params: { nombre: 'paneles', modo: 'Aleatorio', fraccion: 0.45 }, inputs: { malla: ln('caja') } },
+    { id: 'sacar', op: 'geo.extruir', params: { grupo: 'paneles', distancia: 0.07, inset: 0.18 }, inputs: { malla: ln('azar') } },
+    { id: 'mitad', op: 'geo.grupo', params: { nombre: 'extruidas', modo: 'Aleatorio', fraccion: 0.5, combinar: 'Intersecar' }, inputs: { malla: ln('sacar') } },
+    { id: 'hundir', op: 'geo.extruir', params: { grupo: 'extruidas', distancia: -0.035, inset: 0.3 }, inputs: { malla: ln('mitad') } },
+    { id: 'normales', op: 'geo.normales', params: { corte: 30 }, inputs: { malla: ln('hundir') } },
+    { id: 'uv', op: 'geo.uv', params: { modo: 'Caja' }, inputs: { malla: ln('normales') } },
+    { id: 'color', op: 'malla.color', params: { modo: 'Orientación', paleta: ['#22262e', '#6d7685', '#d9dee8'] }, inputs: { malla: ln('uv') } },
+    { id: 'material', op: 'malla.material', params: { metalico: 0.75, rugosidad: 0.32 }, inputs: { malla: ln('color') } },
+  ], 'material') },
+  erizo: { label: 'Erizo de conos', hint: 'Conos copiados sobre puntos dispersos de una esfera, orientados por la normal: se exportan como instancias', make: () => graph('Erizo de conos', [
+    { id: 'esfera', op: 'geo.esfera', params: { radio: 0.75, filas: 24, columnas: 48 } },
+    { id: 'piel', op: 'malla.color', params: { modo: 'Altura', paleta: ['#13202b', '#2c5d73', '#7fc4d6'] }, inputs: { malla: ln('esfera') } },
+    { id: 'puntos', op: 'puntos.dispersar', params: { cantidad: 420, escalaMin: 0.5, escalaMax: 1.25 }, inputs: { malla: ln('esfera') } },
+    { id: 'cono', op: 'geo.cilindro', params: { radio: 0.045, radioArriba: 0, alto: 0.45, lados: 10, pisos: 1 } },
+    { id: 'base', op: 'geo.transformar', params: { ty: 0.2 }, inputs: { malla: ln('cono') } },
+    { id: 'pua', op: 'malla.color', params: { modo: 'Altura', paleta: ['#1b3f52', '#e8a75d', '#fff4dc'] }, inputs: { malla: ln('base') } },
+    { id: 'copiar', op: 'geo.copiar', inputs: { pieza: ln('pua'), puntos: ln('puntos') } },
+    { id: 'unir', op: 'malla.unir', inputs: { mallas: [ln('piel'), ln('copiar')] } },
+    { id: 'material', op: 'malla.material', params: { rugosidad: 0.4 }, inputs: { malla: ln('unir') } },
+  ], 'material') },
+  salomonica: { label: 'Columna salomónica', hint: 'Barrido de un perfil ondulado a lo largo de un eje con torsión y estrechamiento, con basa y capitel', make: () => graph('Columna salomónica', [
+    { id: 'eje', op: 'curva.puntos', params: { puntos: '0, -1.15; 0, 1.15', tipo: 'Polilínea' } },
+    { id: 'tramos', op: 'curva.remuestrear', params: { cantidad: 160 }, inputs: { curvas: ln('eje') } },
+    { id: 'seccion', op: 'curva.circulo', params: { radio: 0.3, lados: 96, plano: 'XY', ondas: 6, profundidad: 0.16 } },
+    { id: 'fuste', op: 'geo.barrido', params: { giro: 540, escalaInicio: 1, escalaFin: 0.82 }, inputs: { camino: ln('tramos'), perfil: ln('seccion') } },
+    { id: 'basa', op: 'geo.cilindro', params: { radio: 0.48, radioArriba: 0.42, alto: 0.16, lados: 48 } },
+    { id: 'abajo', op: 'geo.transformar', params: { ty: -1.23 }, inputs: { malla: ln('basa') } },
+    { id: 'capitel', op: 'geo.cilindro', params: { radio: 0.36, radioArriba: 0.5, alto: 0.16, lados: 48 } },
+    { id: 'arriba', op: 'geo.transformar', params: { ty: 1.23 }, inputs: { malla: ln('capitel') } },
+    { id: 'unir', op: 'malla.unir', inputs: { mallas: [ln('fuste'), ln('abajo'), ln('arriba')] } },
+    { id: 'normales', op: 'geo.normales', params: { corte: 45 }, inputs: { malla: ln('unir') } },
+    { id: 'color', op: 'malla.color', params: { modo: 'Orientación', paleta: ['#6b5e52', '#d8cfc2', '#fbf8f2'] }, inputs: { malla: ln('normales') } },
+    { id: 'material', op: 'malla.material', params: { rugosidad: 0.3 }, inputs: { malla: ln('color') } },
+  ], 'material') },
+  lampara: { label: 'Lámpara loft', hint: 'Loft suave entre cinco secciones en flor, cada una girada y a otra altura', make: () => {
+    const secs: [number, number, number][] = [[0.42, -1, 0], [0.8, -0.45, 12], [0.38, 0.2, 24], [0.62, 0.7, 36], [0.3, 1.05, 48]];
+    const nodes: GNode[] = [];
+    secs.forEach(([r, y, rot], k) => {
+      nodes.push({ id: `c${k}`, op: 'curva.circulo', params: { radio: r, lados: 96, plano: 'XZ', ondas: 8, profundidad: 0.06 + k * 0.025 } });
+      nodes.push({ id: `s${k}`, op: 'curva.transformar', params: { ty: y, ry: rot }, inputs: { curvas: ln(`c${k}`) } });
+    });
+    nodes.push(
+      { id: 'loft', op: 'geo.loft', params: { puntos: 96, interpolar: 'Suave (Catmull-Rom)', pasos: 10, tapar: true }, inputs: { curvas: secs.map((_, k) => ln(`s${k}`)) } },
+      { id: 'color', op: 'malla.color', params: { modo: 'Altura', paleta: ['#3b1d4a', '#d96a9a', '#ffe9d2'] }, inputs: { malla: ln('loft') } },
+      { id: 'material', op: 'malla.material', params: { rugosidad: 0.25, metalico: 0.1 }, inputs: { malla: ln('color') } });
+    return graph('Lámpara loft', nodes, 'material');
+  } },
 };
 export const template = (k: string) => TEMPLATES[k].make();
+/** a graph that imports a model kept inside the document */
+export function importGraph(fileName: string, base64: string): GraphDoc {
+  const id = `m${hashShort(base64)}`;
+  const doc = graph(fileName.replace(/\.[^.]+$/, ''), [
+    { id: 'modelo', op: 'geo.importar', params: { recurso: id } },
+    { id: 'normales', op: 'geo.normales', params: { corte: 50 }, inputs: { malla: ln('modelo') } },
+    { id: 'material', op: 'malla.material', params: { rugosidad: 0.5 }, inputs: { malla: ln('normales') } },
+  ], 'material');
+  doc.assets = { [id]: { name: fileName, type: fileName.split('.').pop()?.toLowerCase() ?? '', data: base64 } };
+  return doc;
+}
+const hashShort = (s: string) => hash(s.length > 200000 ? s.slice(0, 100000) + s.slice(-100000) + s.length : s);
 
 /** geometry graph from a fractal-journey layer of the shader editor (its geometry, scale and fold) */
 export function graphFromViajeLayer(l: Layer, palette?: string[]): GraphDoc | null {

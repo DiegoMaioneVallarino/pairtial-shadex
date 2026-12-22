@@ -529,6 +529,69 @@ Ahora son 58 operadores en nueve familias y 16 plantillas.
 Plantillas nuevas: **Flujo alrededor de una escultura**, **Piedra celular**, **Isla de ruido simplex**, **Galaxia de
 flujo**, **Nube muestreada**, **Ciudad de bloques**, **Pasillo tallado**, **Campo de cubos** y **Mar del Viaje**.
 
+## Motor de geometría (Fase III)
+
+La geometría ya no solo nace de campos: se construye y se edita directamente, como en los SOP de Houdini.
+
+- **Malla de caras** (`geo.ts`): polígonos de cualquier tamaño.
+  - La malla siempre lleva su triangulación (lo que se dibuja y exporta). Los cuadriláteros se parten por la
+    diagonal corta; los n-gonos, por recorte de orejas en su plano.
+  - Atributos libres en puntos, caras y objeto.
+  - Los grupos son atributos 0/1 llamados `grupo:<nombre>`.
+  - Las superficies de campos ya salen en cuadriláteros.
+- **Primitivas** con UV y normales exactas: rejilla, caja (caras subdivididas, aristas duras), esfera UV,
+  cilindro o cono con tapas, y toro. Los volúmenes coinciden con los analíticos (caja 6,0000; cono 0,5235 frente
+  a 0,5236) y la característica de Euler es 2 en las cerradas y 0 en el toro.
+- **Curvas**:
+  - por puntos escritos en texto: polilínea, Bézier (tramos cúbicos), Catmull-Rom centrípeta (pasa por los
+    puntos) y B-spline;
+  - círculo y estrella, hélice;
+  - remuestreo por cantidad o por longitud de tramo;
+  - transformar.
+- **Generadores**:
+  - **revolución**: un perfil con los extremos en el eje se cierra solo;
+  - **loft** entre secciones, recto o suave;
+  - **barrido** con marcos de rotación mínima (doble reflexión), estrechamiento y torsión;
+  - **extruir caras** de forma individual, con borde hacia dentro y repeticiones. Genera los grupos
+    `extruidas` y `lados`.
+- **Selección y edición**:
+  - Grupos por azar, rango en un eje, normal, dentro de un sólido, valor de un campo o de un atributo. Se
+    combinan con el grupo existente (unir, quitar, intersecar).
+  - Transformar todo, un grupo o cada cara alrededor de su centro.
+  - Desplazar puntos con un campo escalar (por la normal) o vectorial.
+  - Crear atributos (constante, campo, posición, normal, azar, área, índice) y promoverlos entre puntos y caras.
+  - Color por cualquier atributo.
+- **Instancias**:
+  - Dispersar puntos uniformes por área, con normal, `pscale` y giro.
+  - Copiar una pieza a puntos, orientada por la normal.
+  - Al exportar, las copias pueden ir como instancias reales de GPU (`EXT_mesh_gpu_instancing`), y la
+    geometría unida a ellas va como un segundo nodo. El erizo pesa 129 KB así, frente a 486 KB fusionado.
+- **Normales y UV**:
+  - Normales con ángulo de corte (aristas duras sin romper costuras).
+  - Proyecciones plana, de caja, cilíndrica y esférica, que parten puntos solo donde hace falta.
+  - Al exportar se calculan las tangentes, ya ortogonalizadas.
+- **Importar**: OBJ (polígonos, UV, normales, grupos, color de vértice) y glTF 2.0 (`.glb` o `.gltf` con los datos
+  incrustados; todas las mallas de la escena con sus transformaciones). El archivo queda guardado dentro del
+  documento (`assets`), así que el grafo sigue siendo autosuficiente.
+- **Reducir polígonos** (métrica de error cuádrica, Garland-Heckbert):
+  - Se rechazan los colapsos que voltean triángulos o rompen la variedad.
+  - Los bordes abiertos se sujetan con planos de restricción y los puntos de costura no se mueven.
+  - Resultados: una esfera al 10 % se desvía 0,0007 del radio; el Flythrough baja de 268 k a 67 k triángulos
+    con el mismo volumen, cerrado.
+- **El laboratorio edita el grafo**:
+  - Cada nodo tiene selectores de entrada (qué nodo alimenta cada una), «+ Añadir después…» con los operadores
+    compatibles, «×» para quitarlo (lo que lo leía pasa a leer su entrada) y «Hacer salida».
+  - Hay un selector para añadir generadores sueltos.
+  - Los parámetros de texto (curvas) se editan en su campo.
+  - «Importar modelo» abre un OBJ o glTF como un grafo nuevo.
+  - «Aristas» muestra los polígonos.
+  - Las nubes de puntos se ven como puntos.
+- **Integridad**: los puntos en la misma posición (costuras de UV) cuentan como uno al comprobar si una malla
+  está cerrada.
+
+Ahora son 83 operadores en once familias y 21 plantillas. Las nuevas son **Jarrón con relieve**, **Bloque de
+paneles**, **Erizo de conos**, **Columna salomónica** y **Lámpara loft**.
+
 **Laboratorio de geometría** (botón «Geometría» en el editor):
 - Elige una plantilla, una capa de Viaje fractal de tu escena o un grafo importado. Los parámetros de cada
   nodo salen de su contrato.
