@@ -7,8 +7,8 @@
 import type { GType, Value } from './types';
 
 export type Backend = 'js' | 'glsl';
-export type Family = 'campo' | 'combinar' | 'dominio' | 'deformar' | 'malla' | 'escena';
-export const FAMILY_LABEL: Record<Family, string> = { campo: 'Campos', combinar: 'Combinar', dominio: 'Dominio', deformar: 'Deformar', malla: 'Malla', escena: 'Escena de shader' };
+export type Family = 'campo' | 'combinar' | 'dominio' | 'deformar' | 'vectores' | 'rejilla' | 'curvas' | 'malla' | 'escena';
+export const FAMILY_LABEL: Record<Family, string> = { campo: 'Campos', combinar: 'Combinar', dominio: 'Dominio', deformar: 'Deformar', vectores: 'Vectores', rejilla: 'Rejilla', curvas: 'Curvas', malla: 'Malla', escena: 'Escena de shader' };
 
 export interface OpParam {
   key: string; label: string;

@@ -147,8 +147,8 @@ export class Cooker {
       return v;
     };
     const value = await run(doc.output);
-    // keep what this cook and the previous one used; drop the rest
-    for (const [k, e] of this.cache) if (e.gen < gen - 1) this.cache.delete(k);
+    // keep what the last cooks used; drop the rest
+    for (const [k, e] of this.cache) if (e.gen < gen - 5) this.cache.delete(k);   // a few cooks back: inspecting nodes and returning stays instant
     this.lastKeys = keys;
     return { value, stats, cooked: stats.filter(s => !s.reused).length, reused: stats.filter(s => s.reused).length, ms: now() - t0 };
   }

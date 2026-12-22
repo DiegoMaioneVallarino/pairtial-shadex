@@ -5,8 +5,8 @@
  * consistently oriented output, smoother and lighter than classic Marching Cubes at the same resolution.
  * Normals come from the field gradient (central differences), not from the triangles.
  */
-import { toJS, resetExprTable, P, type FieldFn } from './expr';
-import type { Attribute, FieldValue, Mesh } from './types';
+import { toJS, toJSVec, resetExprTable, P, type FieldFn, type VecFn } from './expr';
+import type { Attribute, FieldValue, VFieldValue, Mesh } from './types';
 
 export interface SurfaceOptions {
   /** cells per axis */
@@ -15,6 +15,12 @@ export interface SurfaceOptions {
   extent: number;
   /** close the surface where it leaves the cube (intersect with the cube) */
   close: boolean;
+  /** time at which animated fields are frozen */
+  time?: number;
+  /** skip the detailed sampling of blocks the surface cannot cross (same mesh, fewer evaluations) */
+  adaptive?: boolean;
+  /** the surface is where the value crosses this level */
+  iso?: number;
   signal?: AbortSignal;
   progress?: (f: number) => void;
 }
@@ -26,23 +32,98 @@ export function compileField(f: FieldValue): FieldFn {
   resetExprTable();   // the interned nodes are no longer needed once compiled
   return fn;
 }
+export function compileVField(f: VFieldValue): VecFn {
+  const fn = toJSVec(f.at(P));
+  resetExprTable();
+  return fn;
+}
+/** a field closed by the sampling cube: max(d, box) */
+export function closedIn(fn: FieldFn, inset: number): FieldFn {
+  return (x, y, z, t) => { const d = fn(x, y, z, t); const qx = Math.abs(x) - inset, qy = Math.abs(y) - inset, qz = Math.abs(z) - inset; const box = Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0); return Math.max(d, box); };
+}
+
+export interface SampleStats { evaluations: number; full: number; skippedBlocks: number; blocks: number }
+/**
+ * Values on the (N+1)³ lattice of [-B,B]³. Adaptive: blocks of 4 cells are first judged from their corners;
+ * when all eight have the same sign and are farther from zero than the block diagonal (×1.25, for fields
+ * that are not exact distances), the surface cannot cross the block and its inside is interpolated instead
+ * of evaluated. The extracted mesh is the same as with full sampling (tested).
+ */
+export async function sampleLattice(fn: FieldFn, N: number, B: number, o: { time?: number; adaptive?: boolean; iso?: number; signal?: AbortSignal; progress?: (f: number) => void; span?: [number, number] } = {}): Promise<{ vals: Float32Array; stats: SampleStats }> {
+  const S = N + 1, h = (2 * B) / N, t = o.time ?? 0, iso = o.iso ?? 0;
+  const vals = new Float32Array(S * S * S);
+  const [p0, p1] = o.span ?? [0, 1];
+  const prog = (f: number) => o.progress?.(p0 + (p1 - p0) * f);
+  const ev = (i: number, j: number, k: number) => { const v = fn(-B + i * h, -B + j * h, -B + k * h, t) - iso; return isFinite(v) ? v : 1e3; };
+  let evaluations = 0;
+  if (!o.adaptive || N < 16) {
+    for (let k = 0; k < S; k++) {
+      for (let j = 0; j < S; j++) { let idx = S * (j + S * k); for (let i = 0; i < S; i++) vals[idx++] = ev(i, j, k); }
+      evaluations += S * S;
+      if ((k & 7) === 7) { prog(k / S); if (o.signal?.aborted) throw new Error('Cancelado'); await yieldNow(); }
+    }
+    return { vals, stats: { evaluations, full: S * S * S, skippedBlocks: 0, blocks: 0 } };
+  }
+  const BS = 4;
+  const cs: number[] = []; for (let c = 0; c < N; c += BS) cs.push(c); cs.push(N);
+  const C = cs.length;
+  const coarse = new Float32Array(C * C * C);
+  for (let k = 0; k < C; k++) for (let j = 0; j < C; j++) for (let i = 0; i < C; i++) coarse[i + C * (j + C * k)] = ev(cs[i], cs[j], cs[k]);
+  evaluations += C * C * C;
+  const nb = C - 1, skip = new Uint8Array(nb * nb * nb);
+  let skipped = 0;
+  for (let bk = 0; bk < nb; bk++) for (let bj = 0; bj < nb; bj++) for (let bi = 0; bi < nb; bi++) {
+    const dx = cs[bi + 1] - cs[bi], dy = cs[bj + 1] - cs[bj], dz = cs[bk + 1] - cs[bk];
+    const margin = Math.hypot(dx, dy, dz) * h * 1.25;
+    let pos = 0, neg = 0, near = false;
+    for (let c = 0; c < 8; c++) {
+      const v = coarse[(bi + (c & 1)) + C * ((bj + ((c >> 1) & 1)) + C * (bk + (c >> 2)))];
+      if (v < 0) neg++; else pos++;
+      if (Math.abs(v) <= margin) near = true;
+    }
+    if (!near && (pos === 8 || neg === 8)) { skip[bi + nb * (bj + nb * bk)] = 1; skipped++; }
+  }
+  // pass 1: interpolate skipped blocks (their sign is certain)
+  for (let bk = 0; bk < nb; bk++) for (let bj = 0; bj < nb; bj++) for (let bi = 0; bi < nb; bi++) {
+    if (!skip[bi + nb * (bj + nb * bk)]) continue;
+    const c = (a: number, b: number, d: number) => coarse[(bi + a) + C * ((bj + b) + C * (bk + d))];
+    const x0 = cs[bi], x1 = cs[bi + 1], y0 = cs[bj], y1 = cs[bj + 1], z0 = cs[bk], z1 = cs[bk + 1];
+    for (let k = z0; k <= z1; k++) { const w = (k - z0) / (z1 - z0); for (let j = y0; j <= y1; j++) { const v = (j - y0) / (y1 - y0); for (let i = x0; i <= x1; i++) { const u = (i - x0) / (x1 - x0);
+      vals[i + S * (j + S * k)] = (1 - w) * ((1 - v) * ((1 - u) * c(0, 0, 0) + u * c(1, 0, 0)) + v * ((1 - u) * c(0, 1, 0) + u * c(1, 1, 0))) + w * ((1 - v) * ((1 - u) * c(0, 0, 1) + u * c(1, 0, 1)) + v * ((1 - u) * c(0, 1, 1) + u * c(1, 1, 1)));
+    } } }
+  }
+  // pass 2: evaluate every other block exactly (faces included, so shared faces end up exact)
+  let done = 0;
+  for (let bk = 0; bk < nb; bk++) {
+    for (let bj = 0; bj < nb; bj++) for (let bi = 0; bi < nb; bi++) {
+      if (skip[bi + nb * (bj + nb * bk)]) continue;
+      for (let k = cs[bk]; k <= cs[bk + 1]; k++) for (let j = cs[bj]; j <= cs[bj + 1]; j++) for (let i = cs[bi]; i <= cs[bi + 1]; i++) { vals[i + S * (j + S * k)] = ev(i, j, k); evaluations++; }
+    }
+    done++;
+    prog(done / nb);
+    if (o.signal?.aborted) throw new Error('Cancelado');
+    await yieldNow();
+  }
+  return { vals, stats: { evaluations, full: S * S * S, skippedBlocks: skipped, blocks: nb * nb * nb } };
+}
 
 export async function surfaceNets(field: FieldValue, o: SurfaceOptions): Promise<Mesh> {
   const raw = compileField(field);
   const N = Math.max(4, Math.min(256, Math.round(o.resolution)));
-  const B = o.extent, h = (2 * B) / N, inset = B - h * 0.5;
-  const fn: FieldFn = o.close
-    ? (x, y, z) => { const d = raw(x, y, z); const qx = Math.abs(x) - inset, qy = Math.abs(y) - inset, qz = Math.abs(z) - inset; const box = Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0); return Math.max(d, box); }
-    : raw;
-  const S = N + 1;                                         // samples per axis
-  const vals = new Float32Array(S * S * S);
+  const B = o.extent, h = (2 * B) / N;
+  const fn: FieldFn = o.close ? closedIn(raw, B - h * 0.5) : raw;
+  const { vals, stats } = await sampleLattice(fn, N, B, { time: o.time, adaptive: o.adaptive, iso: o.iso, signal: o.signal, progress: o.progress, span: [0, 0.6] });
+  const t = o.time ?? 0, iso = o.iso ?? 0;
+  const m = await extractSurface(vals, N, B, (x, y, z) => fn(x, y, z, t) - iso, o);
+  m.source = field;
+  m.detail = { ...m.detail, evaluations: stats.evaluations, fullEvaluations: stats.full, time: t };
+  return m;
+}
+
+/** Surface Nets over a sampled lattice; `fn` (optional) gives gradient normals, else lattice differences */
+export async function extractSurface(vals: Float32Array, N: number, B: number, fn: FieldFn | null, o: { signal?: AbortSignal; progress?: (f: number) => void } = {}): Promise<Mesh> {
+  const S = N + 1, h = (2 * B) / N;
   const at = (i: number, j: number, k: number) => vals[i + S * (j + S * k)];
-  for (let k = 0; k < S; k++) {
-    const z = -B + k * h;
-    for (let j = 0; j < S; j++) { const y = -B + j * h; let idx = S * (j + S * k); for (let i = 0; i < S; i++) vals[idx++] = fn(-B + i * h, y, z); }
-    if ((k & 7) === 7) { o.progress?.((k / S) * 0.6); if (o.signal?.aborted) throw new Error('Cancelado'); await yieldNow(); }
-  }
-  for (let q = 0; q < vals.length; q++) if (!isFinite(vals[q])) vals[q] = 1e3;   // numerical safety: a NaN never becomes geometry
   // one vertex per crossed cell
   const cellVert = new Int32Array(N * N * N).fill(-1);
   const pos: number[] = [];
@@ -66,33 +147,36 @@ export async function surfaceNets(field: FieldValue, o: SurfaceOptions): Promise
     }
     if ((k & 15) === 15) { o.progress?.(0.6 + (k / N) * 0.25); if (o.signal?.aborted) throw new Error('Cancelado'); await yieldNow(); }
   }
-  // one quad per crossed edge, wound so the front faces outwards (towards positive distance)
+  // one quad per crossed edge, wound so the front faces outwards (towards positive values)
   const idx: number[] = [];
   const cell = (i: number, j: number, k: number) => cellVert[i + N * (j + N * k)];
   const quad = (a: number, b: number, c: number, d: number, flip: boolean) => {
     if (a < 0 || b < 0 || c < 0 || d < 0) return;
-    // split along the shorter diagonal
     const d02 = dist2(pos, a, c), d13 = dist2(pos, b, d);
     const tri = d02 <= d13 ? [a, b, c, a, c, d] : [a, b, d, b, c, d];
     if (flip) for (let q = 0; q < 6; q += 3) { const t = tri[q + 1]; tri[q + 1] = tri[q + 2]; tri[q + 2] = t; }
     idx.push(...tri);
   };
   for (let k = 0; k < S; k++) for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
-    const v0 = at(i, j, k), inside = v0 < 0;
-    if (i < N && j > 0 && k > 0 && j < N && k < N && inside !== (at(i + 1, j, k) < 0))   // edge along x
-      quad(cell(i, j - 1, k - 1), cell(i, j, k - 1), cell(i, j, k), cell(i, j - 1, k), !inside);
-    if (j < N && i > 0 && k > 0 && i < N && k < N && inside !== (at(i, j + 1, k) < 0))   // edge along y
-      quad(cell(i - 1, j, k - 1), cell(i - 1, j, k), cell(i, j, k), cell(i, j, k - 1), !inside);
-    if (k < N && i > 0 && j > 0 && i < N && j < N && inside !== (at(i, j, k + 1) < 0))   // edge along z
-      quad(cell(i - 1, j - 1, k), cell(i, j - 1, k), cell(i, j, k), cell(i - 1, j, k), !inside);
+    const inside = at(i, j, k) < 0;
+    if (i < N && j > 0 && k > 0 && j < N && k < N && inside !== (at(i + 1, j, k) < 0)) quad(cell(i, j - 1, k - 1), cell(i, j, k - 1), cell(i, j, k), cell(i, j - 1, k), !inside);
+    if (j < N && i > 0 && k > 0 && i < N && k < N && inside !== (at(i, j + 1, k) < 0)) quad(cell(i - 1, j, k - 1), cell(i - 1, j, k), cell(i, j, k), cell(i, j, k - 1), !inside);
+    if (k < N && i > 0 && j > 0 && i < N && j < N && inside !== (at(i, j, k + 1) < 0)) quad(cell(i - 1, j - 1, k), cell(i, j - 1, k), cell(i, j, k), cell(i - 1, j, k), !inside);
   }
   o.progress?.(0.9);
   const P32 = new Float32Array(pos);
-  const N32 = gradientNormals(fn, P32, h * 0.5);
+  const N32 = fn ? gradientNormals(fn, P32, h * 0.5) : gradientNormals(latticeSampler(vals, N, B), P32, h * 0.75);
   o.progress?.(1);
-  return {
-    kind: 'mesh', points: { P: { size: 3, data: P32 }, N: { size: 3, data: N32 } }, indices: new Uint32Array(idx), prims: {},
-    detail: { resolution: N, extent: B, method: 'surface-nets' }, source: field,
+  return { kind: 'mesh', points: { P: { size: 3, data: P32 }, N: { size: 3, data: N32 } }, indices: new Uint32Array(idx), prims: {}, detail: { resolution: N, extent: B, method: 'surface-nets' } };
+}
+/** trilinear interpolation of a lattice (clamped at the borders) */
+export function latticeSampler(vals: Float32Array, N: number, B: number, comps = 1, comp = 0): FieldFn {
+  const S = N + 1, h = (2 * B) / N;
+  return (x, y, z) => {
+    const fx = Math.min(Math.max((x + B) / h, 0), N - 1e-6), fy = Math.min(Math.max((y + B) / h, 0), N - 1e-6), fz = Math.min(Math.max((z + B) / h, 0), N - 1e-6);
+    const i = Math.floor(fx), j = Math.floor(fy), k = Math.floor(fz), u = fx - i, v = fy - j, w = fz - k;
+    const g = (a: number, b: number, c: number) => vals[((i + a) + S * ((j + b) + S * (k + c))) * comps + comp];
+    return (1 - w) * ((1 - v) * ((1 - u) * g(0, 0, 0) + u * g(1, 0, 0)) + v * ((1 - u) * g(0, 1, 0) + u * g(1, 1, 0))) + w * ((1 - v) * ((1 - u) * g(0, 0, 1) + u * g(1, 0, 1)) + v * ((1 - u) * g(0, 1, 1) + u * g(1, 1, 1)));
   };
 }
 const dist2 = (p: number[], a: number, b: number) => (p[a * 3] - p[b * 3]) ** 2 + (p[a * 3 + 1] - p[b * 3 + 1]) ** 2 + (p[a * 3 + 2] - p[b * 3 + 2]) ** 2;

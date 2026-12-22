@@ -442,3 +442,13 @@
 .sx-geo__stats { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; opacity: .85; font-variant-numeric: tabular-nums; }
 .sx-geo__warn { font-size: 12px; color: #ffcf7a; } .sx-geo__warn:empty { display: none; }
 @media (max-width: 860px) { .sx-geo { grid-template-columns: 1fr; } .sx-geo__side { max-height: none; } .sx-geo__stage { min-height: 300px; } }
+
+.sx-geo__see { margin-left: auto; font-size: 11px; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; opacity: .7; }
+.sx-geo__see:hover { opacity: 1; } .sx-geo__see.is-on { opacity: 1; background: rgba(94, 200, 255, .2); border-color: rgba(94, 200, 255, .6); }
+.sx-geo__slice { position: absolute; right: 10px; bottom: 10px; display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 12px; background: rgba(10, 11, 16, .78); backdrop-filter: blur(6px); font-size: 12px; }
+.sx-geo__slice input[type=range] { width: 160px; } .sx-geo__slice .sx-chip.is-on { background: rgba(255,255,255,.16); }
+.sx-geo__slice[hidden], .sx-geo__seeing[hidden], .sx-geo__slice [hidden] { display: none; }
+.sx-geo__sliceinfo:empty { display: none; }
+.sx-geo__seeing { position: absolute; left: 10px; top: 10px; display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 12px; background: rgba(10, 11, 16, .78); font-size: 12px; }
+.sx-geo__canvas[hidden] { display: none; }
+.sx-geo__fam--vectores { background: rgba(255, 150, 80, .2); } .sx-geo__fam--rejilla { background: rgba(120, 220, 200, .2); } .sx-geo__fam--curvas { background: rgba(255, 240, 120, .2); }

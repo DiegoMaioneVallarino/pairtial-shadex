@@ -105,22 +105,27 @@ export function toGLSL(root: E, name: string): string {
   const names = new Map<number, string>(), lines: string[] = [];
   const usesTime = seq.some(e => e.op === 'in' && e.s === 'time');
   const ref = (e: E): string => names.get(e.id) ?? expr(e);
+  let curT: ET = 'f';
+  // a scalar operand next to a vector one becomes vecN(x) where GLSL has no scalar overload
+  const wide = (x: E, code: string) => (x.t === 'f' && curT !== 'f' ? `${GT[curT]}(${code})` : code);
   const expr = (e: E): string => {
     const [a, b, c] = e.a.map(ref);
+    curT = e.t;
     switch (e.op) {
-      case 'num': return glNum(e.v!);
+      case 'num': return e.v! < 0 ? `(${glNum(e.v!)})` : glNum(e.v!);   // (-1.): never 'a--1.'
       case 'in': return e.s!;
       case 'add': return `(${a}+${b})`; case 'sub': return `(${a}-${b})`; case 'mul': return `(${a}*${b})`; case 'div': return `(${a}/${b})`;
       case 'neg': return `(-${a})`;
       case 'atan2': return `atan(${a},${b})`;
       case 'vec': return `${GT[e.t]}(${e.a.map(ref).join(',')})`;
       case 'swz': return `${a}.${e.s}`;
-      case 'clamp': case 'mix': return `${e.op}(${a},${b},${c})`;
-      case 'pow': return `pow(${a},${b})`;
+      case 'clamp': case 'mix': return `${e.op}(${a},${e.op === 'mix' ? wide(e.a[1], b) : b},${c})`.replace(`${e.op}(${a},`, `${e.op}(${wide(e.a[0], a)},`);
+      case 'pow': return `pow(${wide(e.a[0], a)},${wide(e.a[1], b)})`;
       case 'min': case 'max': case 'mod': case 'step': case 'dot':
         // GLSL wants the vector first for min/max/mod with a scalar
         if ((e.op === 'min' || e.op === 'max') && e.a[0].t === 'f' && e.a[1].t !== 'f') return `${e.op}(${b},${a})`;
         if (e.op === 'mod' && e.a[0].t === 'f' && e.a[1].t !== 'f') return `mod(${GT[e.t]}(${a}),${b})`;
+        if (e.op === 'step' && e.a[0].t !== 'f' && e.a[1].t === 'f') return `step(${a},${GT[e.t]}(${b}))`;
         return `${e.op}(${a},${b})`;
       default: return `${e.op}(${a})`;   // abs floor fract sin cos sqrt exp sign length
     }
@@ -132,8 +137,8 @@ export function toGLSL(root: E, name: string): string {
     lines.push(`  ${GT[e.t]} ${n}=${expr(e)};`);
     names.set(e.id, n);
   }
-  if (root.t !== 'f') throw new Error('toGLSL: la raíz debe ser escalar');
-  return `float ${name}(vec3 p${usesTime ? ',float time' : ''}){\n${lines.join('\n')}\n  return ${expr(root)};\n}`;
+  if (root.t === 'v2') throw new Error('toGLSL: raíz vec2 no soportada');
+  return `${GT[root.t]} ${name}(vec3 p${usesTime ? ',float time' : ''}){\n${lines.join('\n')}\n  return ${expr(root)};\n}`;
 }
 
 /** compiled CPU evaluator: (x, y, z, time) → value */
@@ -146,7 +151,7 @@ const H = {
   st: (e: number, x: number) => (x < e ? 0 : 1),
 };
 export function toJSSource(root: E): string {
-  if (root.t !== 'f') throw new Error('toJS: la raíz debe ser escalar');
+  if (root.t === 'v2') throw new Error('toJS: raíz vec2 no soportada');
   const { refs, seq } = order(root);
   const comps = new Map<number, string[]>(), lines: string[] = [];
   let k = 0;
@@ -156,7 +161,7 @@ export function toJSSource(root: E): string {
   const js = (e: E): string[] => {
     const A = e.a;
     switch (e.op) {
-      case 'num': return [glNum(e.v!).replace(/\.$/, '')];
+      case 'num': { const t = glNum(e.v!).replace(/\.$/, ''); return [e.v! < 0 ? `(${t})` : t]; }
       case 'in': return e.s === 'p' ? ['p0', 'p1', 'p2'] : e.s === 'time' ? ['tm'] : (() => { throw new Error('input desconocido ' + e.s); })();
       case 'add': return each(e, i => `(${pick(A[0], i)}+${pick(A[1], i)})`);
       case 'sub': return each(e, i => `(${pick(A[0], i)}-${pick(A[1], i)})`);
@@ -198,9 +203,21 @@ export function toJSSource(root: E): string {
       comps.set(e.id, nm);
     } else comps.set(e.id, c);
   }
+  if (root.t === 'v3') { const c = C(root); return `${lines.join('\n')}\nout[0]=${c[0]};out[1]=${c[1]};out[2]=${c[2]};return out;`; }
   return `${lines.join('\n')}\nreturn ${C(root)[0]};`;
 }
+/** compiled CPU evaluator of a vector field: writes into (and returns) `out` */
+export type VecFn = (x: number, y: number, z: number, t: number, out: Float64Array) => Float64Array;
+export function toJSVec(root: E): VecFn {
+  if (root.t !== 'v3') throw new Error('toJSVec: la raíz debe ser vec3');
+  const body = toJSSource(root);
+  // eslint-disable-next-line no-new-func
+  return new Function('H', `const {fr,md,mx,cl,st}=H;return function(p0,p1,p2,tm,out){tm=tm||0;\n${body}\n};`)(H) as VecFn;
+}
+/** does the expression read `time`? */
+export const usesTime = (root: E) => order(root).seq.some(e => e.op === 'in' && e.s === 'time');
 export function toJS(root: E): FieldFn {
+  if (root.t !== 'f') throw new Error('toJS: la raíz debe ser escalar');
   const body = toJSSource(root);
   // eslint-disable-next-line no-new-func
   return new Function('H', `const {fr,md,mx,cl,st}=H;return function(p0,p1,p2,tm){tm=tm||0;\n${body}\n};`)(H) as FieldFn;

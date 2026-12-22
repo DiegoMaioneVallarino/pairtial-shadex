@@ -481,6 +481,54 @@ operaciones con tipos que puede producir campos, mallas 3D o escenas de shader. 
   const glb = engine.toGLB(value as engine.Mesh);
   ```
 
+## Motor de campos (Fase II)
+
+Los campos ya no son solo distancias a una forma. Todo se escribe una sola vez como expresión y corre igual
+en CPU y GPU. `test/engine_gpu.mjs` compara 42 casos leyendo texturas float.
+
+- **Campos vectoriales** (`vfield`):
+  - **Generadores**: curl noise, viento uniforme, atractor/repulsor y vórtice (giro, subida, aspiración).
+  - **Álgebra**: sumar con pesos, escalar por un número o por un campo, magnitud, componente.
+  - **Rodear un sólido**: cerca de la superficie el flujo pierde la componente que la atraviesa.
+- **Operadores diferenciales**: gradiente, divergencia, rotacional y laplaciano por diferencias centrales,
+  también como expresiones. Sobre polinomios dan el valor exacto con un error de 1e-11 a 1e-13.
+  - El curl noise es solenoidal: su divergencia media es un 0,2 % de la de un gradiente de ruido.
+  - Un vórtice puro tiene divergencia ~1e-6.
+- **Ruidos**: Perlin, Simplex y Worley (F1, F2, F2 − F1, celdas planas), en capas o con crestas.
+  - Admiten «evolución»: el campo fluye con el tiempo.
+  - Todos usan el hash de permutación sobre enteros, así que dan el mismo valor en float32 y float64.
+  - Además: operar dos campos, remapear y terreno (`y = altura · campo(x, z)`).
+- **Tiempo**: cualquier campo puede leer `time`.
+  - El corte del laboratorio lo anima en vivo.
+  - La superficie, la rejilla y las líneas de flujo lo congelan en el instante elegido.
+- **Rejillas muestreadas** (`grid`): muestrear un campo escalar o vectorial, desenfocar (filtro [1 2 1]
+  separable) y sacar la isosuperficie de la rejilla.
+- **Muestreo adaptativo**: los bloques de 4 celdas cuyas esquinas están lejos de la superficie (más que la
+  diagonal ×1,25) se interpolan en lugar de evaluarse.
+  - En las 14 plantillas que generan superficie, la malla es idéntica a la del muestreo completo, comprobado
+    vértice a vértice.
+  - Ahorra entre un 17 % y un 34 % de evaluaciones según la forma.
+- **Curvas y barridos**:
+  - Líneas de flujo con Runge-Kutta 4. Las semillas pueden ser aleatorias, en rejilla o en la superficie de
+    un sólido, y la línea se detiene al tocar un sólido.
+  - Tubos con marcos de transporte paralelo, extremos cerrados, grosor y color según la velocidad.
+  - Unir mallas.
+- **Otros operadores nuevos**: estirar (escala por eje) e invertir (complemento).
+- **Geometrías del Viaje**: las 13 están portadas. El pasillo y el campo de cubos coinciden con el shader
+  original con un error de ~1e-7. El mar y la subdivisión conservan la estructura, pero su azar usa el hash
+  exacto del motor.
+- **Laboratorio**: el botón «Ver» de cada nodo muestra su resultado:
+  - **Malla**: el visor 3D.
+  - **Curvas**: tubos finos.
+  - **Campo, campo vectorial o rejilla**: un **corte en la GPU** con plano XY/XZ/YZ desplazable. Los campos de
+    distancia se ven con bandas y la superficie en blanco; los escalares, con mapa de color e isolíneas; los
+    vectoriales, con color por dirección y flechas. Si el campo depende del tiempo, se anima.
+
+Ahora son 58 operadores en nueve familias y 16 plantillas.
+
+Plantillas nuevas: **Flujo alrededor de una escultura**, **Piedra celular**, **Isla de ruido simplex**, **Galaxia de
+flujo**, **Nube muestreada**, **Ciudad de bloques**, **Pasillo tallado**, **Campo de cubos** y **Mar del Viaje**.
+
 **Laboratorio de geometría** (botón «Geometría» en el editor):
 - Elige una plantilla, una capa de Viaje fractal de tu escena o un grafo importado. Los parámetros de cada
   nodo salen de su contrato.

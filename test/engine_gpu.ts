@@ -3,8 +3,8 @@
 import * as en from '../src/shadex/engine';
 import { PRESETS } from '../src/shadex/core/presets';
 import { compile } from '../src/shadex/core/compiler';
-import { viajeGeo, VIAJE_GEO_INDEX, VIAJE_GEOS } from '../src/shadex/engine/ops/fields';
-import { P, toGLSL, toJS } from '../src/shadex/engine/expr';
+import { viajeGeo, VIAJE_GEO_INDEX, VIAJE_GEOS, VIAJE_GEO_REHASHED } from '../src/shadex/engine/ops/fields';
+import { P, TIME, toGLSL, toJS, toJSVec, usesTime, dot, vec3, type E } from '../src/shadex/engine/expr';
 
 const R = 64;
 const gl = document.createElement('canvas').getContext('webgl2')!;
@@ -38,21 +38,46 @@ function compare(name: string, prelude: string, call: string, cpu: (x: number, y
 (window as any).runParity = async () => {
   const res: unknown[] = [];
   // 1 every field operator inside the templates, plus the noise field
+  // a scalar expression (time 0.7 when it is animated)
+  const scalar = (name: string, e: E, E_: number) => { const tm = usesTime(e); const fn = toJS(e); res.push(compare(name, toGLSL(e, 'F'), tm ? 'F(p,0.7)' : 'F(p)', (x, y, z) => fn(x, y, z, 0.7), E_)); };
   for (const [k, t] of Object.entries(en.TEMPLATES)) {
-    const d = t.make(); const src = d.nodes.find(n => n.id === 'superficie')!.inputs!.campo as en.Link;
+    const d = t.make(); const s = d.nodes.find(n => n.op === 'malla.superficie'); if (!s) continue;
+    const src = s.inputs!.campo as en.Link;
     const f = (await new en.Cooker().cook({ ...d, output: src.node })).value as en.FieldValue;
-    const e = f.at(P);
-    res.push(compare(`plantilla ${k}`, toGLSL(e, 'F'), 'F(p)', toJS(e), f.extent));
+    scalar(`plantilla ${k}`, f.at(P), f.extent);
   }
-  const noise = (await new en.Cooker().cook(en.graph('r', [{ id: 'r', op: 'campo.ruido', params: { frecuencia: 3, octavas: 4 } }], 'r'))).value as en.FieldValue;
-  res.push(compare('ruido fractal', toGLSL(noise.at(P), 'F'), 'F(p)', toJS(noise.at(P)), 2));
+  const fieldOf = async (op: string, params: Record<string, unknown>) => (await new en.Cooker().cook(en.graph('r', [{ id: 'r', op, params }], 'r'))).value as en.FieldValue;
+  for (const [op, params] of [['campo.ruido', { frecuencia: 3, octavas: 4 }], ['campo.perlin', { frecuencia: 2.5, octavas: 3, evolucion: 1 }], ['campo.simplex', { frecuencia: 2.5, octavas: 3 }], ['campo.simplex', { frecuencia: 2, octavas: 3, estilo: 'Crestas' }],
+    ['campo.worley', { frecuencia: 2.5, modo: 'Distancia (F1)' }], ['campo.worley', { frecuencia: 2.5, modo: 'Bordes (F2 − F1)' }], ['campo.worley', { frecuencia: 2.5, modo: 'Celdas planas' }]] as const) {
+    const f = await fieldOf(op, params); scalar(`${op} ${Object.values(params).join(' ')}`, f.at(P), 2);
+  }
+  // vector fields: compared through a fixed projection, so every component counts
+  const proj = vec3(0.37, 0.61, 0.71);
+  const vecGraphs: [string, en.GNode[]][] = [
+    ['curl noise', [{ id: 'v', op: 'vec.curl', params: { frecuencia: 0.9, octavas: 2, evolucion: 0.5 } }]],
+    ['vórtice + atractor', [{ id: 'a', op: 'vec.vortice', params: { aspiracion: 0.4, subida: 0.2 } }, { id: 'b', op: 'vec.atractor', params: { fuerza: -0.5 } }, { id: 'v', op: 'vec.sumar', inputs: { flujos: [en.ln('a'), en.ln('b')] } }]],
+    ['gradiente de Worley', [{ id: 'w', op: 'campo.worley', params: { frecuencia: 2 } }, { id: 'v', op: 'vec.gradiente', inputs: { campo: en.ln('w') } }]],
+    ['flujo que rodea una esfera', [{ id: 's', op: 'sdf.esfera', params: { radio: 0.8 } }, { id: 'c', op: 'vec.curl' }, { id: 'v', op: 'vec.rodear', inputs: { flujo: en.ln('c'), solido: en.ln('s') } }]],
+  ];
+  for (const [name, nodes] of vecGraphs) {
+    const v = (await new en.Cooker().cook(en.graph('v', nodes, 'v'))).value as en.VFieldValue;
+    scalar(`vectorial: ${name}`, dot(v.at(P), proj), 1.6);
+  }
+  const rot = (await new en.Cooker().cook(en.graph('v', [{ id: 'c', op: 'vec.vortice', params: { fuerza: 1 } }, { id: 'r', op: 'vec.rotacional', inputs: { flujo: en.ln('c') } }, { id: 'd', op: 'vec.divergencia', inputs: { flujo: en.ln('r') } }], 'd'))).value as en.FieldValue;
+  scalar('divergencia del rotacional de un vórtice', rot.at(P), 1.5);
   // 2 journey geometries vs the original shader code
   const shader = compile(PRESETS.espejo(), 'export').source;
   VIAJE_GEOS.forEach((label, k) => {
     const g = VIAJE_GEO_INDEX[k], o = { size: 0.27, radius: 0.16, planes: 0.8, sfM: 5, sfN: 1.4, repeat: true };
     const e = viajeGeo(P, g, o);
     const fn = toJS(e);
-    res.push(compare(`viaje ${label} (contra sx_geo)`, `${shader}\nfloat G(vec3 p){ float tg=0.; return sx_geo(p,${g}.,0.,${o.size},${o.radius},${o.planes},${o.sfM}.,${o.sfN},0.,0.,tg); }`, 'G(p)', fn, 2.3));
+    if (VIAJE_GEO_REHASHED.includes(g)) {
+      // structure ported, randomness on the engine's exact hash: CPU against GPU of the same expression
+      res.push(compare(`viaje ${label} (motor, CPU contra GPU)`, toGLSL(e, 'F'), 'F(p)', fn, 2.3));
+      const ea = viajeGeo(P, g, { ...o, disorder: 0.5, time: TIME }); const fa = toJS(ea);
+      res.push(compare(`viaje ${label} animado y con desorden`, toGLSL(ea, 'F'), 'F(p,0.7)', (x, y, z) => fa(x, y, z, 0.7), 2.3));
+    } else res.push(compare(`viaje ${label} (contra sx_geo)`, `${shader}\nfloat G(vec3 p){ float tg=0.; return sx_geo(p,${g}.,0.,${o.size},${o.radius},${o.planes},${o.sfM}.,${o.sfN},0.,0.,tg); }`, 'G(p)', fn, 2.3));
   });
+  { const e = viajeGeo(P, 12, { size: 0.27, radius: 0.16, planes: 0.8, sfM: 5, sfN: 1.4, repeat: true, disorder: 0.6 }); scalar('viaje Campo de cubos con desorden (motor)', e, 2.3); }
   return res;
 };

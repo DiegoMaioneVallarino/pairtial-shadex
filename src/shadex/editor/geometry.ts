@@ -7,6 +7,7 @@
 import * as en from '../engine';
 import type { Scene } from '../core/ir';
 import { MeshViewer } from './meshview';
+import { FieldView, type SliceAxis } from './fieldview';
 import { saveBinary, saveFile } from './library';
 
 type Attrs = Record<string, unknown>;
@@ -25,7 +26,7 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = {}, ...
 const slug = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'shadex';
 const fmt = (n: number) => n.toLocaleString('es');
 
-export interface GeoLabState { source: string; doc: en.GraphDoc | null }
+export interface GeoLabState { source: string; doc: en.GraphDoc | null; inspect?: string | null }
 export interface GeoLabOptions { scene: Scene; toast: (m: string) => void; cooker: en.Cooker; state: GeoLabState }
 
 export function buildGeometryLab(o: GeoLabOptions): { el: HTMLElement; dispose(): void } {
@@ -35,6 +36,29 @@ export function buildGeometryLab(o: GeoLabOptions): { el: HTMLElement; dispose()
   const bar = h('div', { class: 'sx-geo__progress' }, h('span'));
   const chip = h('div', { class: 'sx-geo__chip' }, 'Arrastra para girar · rueda para acercar · doble clic: girar solo');
   stage.append(bar, chip);
+  /* field slice view (created on first use) ------------------------------------------------- */
+  let fview: FieldView | null = null, lastField: en.FieldValue | en.VFieldValue | null = null;
+  const sliceInfo = h('span', { class: 'sx-geo__sliceinfo' });
+  const posIn = h('input', { type: 'range', min: -1, max: 1, step: 0.001, value: 0, 'aria-label': 'Posición del corte' }) as HTMLInputElement;
+  const axisBtns = (['xy', 'xz', 'yz'] as SliceAxis[]).map(a => h('button', { class: 'sx-chip', 'data-axis': a, onclick: () => { if (!fview) return; fview.setSlice(a, fview.pos); refreshRange(); markAxis(); } }, a.toUpperCase()));
+  const markAxis = () => axisBtns.forEach(b => b.classList.toggle('is-on', b.getAttribute('data-axis') === fview?.axis));
+  const play = h('button', { class: 'sx-chip', title: 'Animar o congelar el tiempo', onclick: () => { if (!fview) return; fview.playing = !fview.playing; play.textContent = fview.playing ? 'Pausa' : 'Animar'; } }, 'Pausa');
+  let rangeTimer = 0;
+  const refreshRange = () => { clearTimeout(rangeTimer); rangeTimer = window.setTimeout(() => { if (fview && lastField) fview.setField(lastField); }, 160); };
+  posIn.addEventListener('input', () => { if (!fview) return; fview.setSlice(fview.axis, parseFloat(posIn.value) * fview.extent); refreshRange(); });
+  const sliceBar = h('div', { class: 'sx-geo__slice', hidden: true }, h('span', { class: 'sx-dim' }, 'Corte'), ...axisBtns, posIn, play, sliceInfo);
+  const seeing = h('div', { class: 'sx-geo__seeing', hidden: true });
+  stage.append(sliceBar, seeing);
+  const ensureField = () => {
+    if (!fview) { fview = new FieldView(stage); fview.onInfo = t => { sliceInfo.dataset.t = t; }; stage.insertBefore(fview.canvas, bar); }
+    return fview;
+  };
+  const showMode = (mode: 'mesh' | 'field') => {
+    viewer.canvas.hidden = mode !== 'mesh';
+    if (fview) fview.canvas.hidden = mode !== 'field';
+    sliceBar.hidden = mode !== 'field';
+    chip.textContent = mode === 'mesh' ? 'Arrastra para girar · rueda para acercar · doble clic: girar solo' : 'Corte del campo: elige el plano y desplázalo';
+  };
   const nodesBox = h('div', { class: 'sx-geo__nodes' });
   const stats = h('div', { class: 'sx-geo__stats' });
   const warn = h('div', { class: 'sx-geo__warn' });
@@ -49,7 +73,7 @@ export function buildGeometryLab(o: GeoLabOptions): { el: HTMLElement; dispose()
   const load = (key: string) => {
     if (key.startsWith('tpl:')) st.doc = en.template(key.slice(4));
     else if (key.startsWith('viaje:')) { const l = o.scene.layers.find(x => x.id === key.slice(6)); st.doc = l ? en.graphFromViajeLayer(l) : null; }
-    st.source = key; src.value = key; viewer.reframe = true; renderNodes(); schedule(0);
+    st.source = key; src.value = key; st.inspect = null; viewer.reframe = true; renderNodes(); schedule(0);
   };
   src.addEventListener('change', () => load(src.value));
 
@@ -73,6 +97,7 @@ export function buildGeometryLab(o: GeoLabOptions): { el: HTMLElement; dispose()
     }
     return null;   // json parameters are not edited here
   };
+  const inspected = () => (st.doc && st.inspect && st.doc.nodes.some(n => n.id === st.inspect) ? st.inspect : st.doc?.output ?? '');
   const renderNodes = () => {
     nodesBox.replaceChildren();
     if (!st.doc) { nodesBox.append(h('p', { class: 'sx-dim' }, 'Elige una plantilla.')); return; }
@@ -81,7 +106,9 @@ export function buildGeometryLab(o: GeoLabOptions): { el: HTMLElement; dispose()
       const ctrls = op.params.map(p => control(node, p)).filter(Boolean) as HTMLElement[];
       const ins = op.inputs.map(i => { const l = node.inputs?.[i.key]; const ls = l === undefined ? [] : Array.isArray(l) ? l : [l]; return ls.map(x => x.node).join(', '); }).filter(Boolean).join(' · ');
       nodesBox.append(h('details', { class: 'sx-geo__node', open: ctrls.length > 0 && op.family !== 'malla' || node.op === 'malla.color' || node.op === 'malla.superficie', 'data-node': node.id },
-        h('summary', { title: en.contractText(op) }, h('span', { class: `sx-geo__fam sx-geo__fam--${op.family}` }, en.FAMILY_LABEL[op.family]), h('strong', {}, op.label), h('span', { class: 'sx-dim' }, ` ${node.id}${ins ? ' ← ' + ins : ''}`)),
+        h('summary', { title: en.contractText(op) }, h('span', { class: `sx-geo__fam sx-geo__fam--${op.family}` }, en.FAMILY_LABEL[op.family]), h('strong', {}, op.label), h('span', { class: 'sx-dim' }, ` ${node.id}${ins ? ' ← ' + ins : ''}`),
+          h('button', { class: 'sx-geo__see' + (inspected() === node.id ? ' is-on' : ''), title: 'Ver el resultado de este nodo', 'aria-label': `Ver ${node.id}`,
+            onclick: (e: Event) => { e.preventDefault(); e.stopPropagation(); st.inspect = node.id === st.doc!.output ? null : node.id; renderNodes(); schedule(0); } }, 'Ver')),
         ...ctrls));
     }
   };
@@ -98,18 +125,40 @@ export function buildGeometryLab(o: GeoLabOptions): { el: HTMLElement; dispose()
     setBar(0.02);
     viewer.busy = true;
     try {
-      const r = await o.cooker.cook(st.doc, { signal: c.signal, onNode: (id, f) => { if (id === 'superficie' || st.doc!.nodes.find(n => n.id === id)?.op === 'malla.superficie') setBar(Math.max(0.02, f)); } });
+      const target = inspected();
+      seeing.hidden = target === st.doc.output;
+      if (!seeing.hidden) { const opn = en.getOp(st.doc.nodes.find(n => n.id === target)!.op); seeing.replaceChildren(h('span', {}, `Viendo «${target}» (${opn?.label ?? ''})`), h('button', { class: 'sx-chip', onclick: () => { st.inspect = null; renderNodes(); schedule(0); } }, 'Ver la salida')); }
+      const r = await o.cooker.cook({ ...st.doc, output: target }, { signal: c.signal, onNode: (id, f) => { if (id === 'superficie' || st.doc!.nodes.find(n => n.id === id)?.op === 'malla.superficie') setBar(Math.max(0.02, f)); } });
       if (c.signal.aborted || !alive) return;
       viewer.busy = false;
       setBar(1);
-      if (r.value.kind !== 'mesh') { stats.textContent = `La salida es ${r.value.kind}: este laboratorio muestra mallas.`; return; }
-      last = r.value;
-      viewer.setMesh(r.value);
-      const rep = en.inspectMesh(r.value);
+      const val = r.value;
+      const timing = h('span', {}, `${r.ms.toFixed(0)} ms · ${r.cooked} cocinados, ${r.reused} reutilizados`);
+      if (val.kind === 'field' || val.kind === 'vfield' || val.kind === 'grid') {
+        const fv = ensureField();
+        if (val.kind === 'grid') { lastField = null; fv.setGrid(val); } else { lastField = val; fv.setField(val); }
+        showMode('field'); markAxis(); posIn.value = String(fv.pos / fv.extent);
+        play.hidden = !fv.isAnimatedField;
+        const kind = val.kind === 'grid' ? `Rejilla ${val.n}³ ${val.comps === 3 ? 'vectorial' : 'escalar'}` : val.kind === 'vfield' ? 'Campo vectorial' : val.sdf ? 'Campo de distancia' : 'Campo escalar';
+        const rng = val.kind === 'vfield' ? 'longitud' : 'valor';
+        stats.replaceChildren(h('span', {}, kind), timing, h('span', { class: 'sx-geo__range' }, fv.error || `${rng} en el corte: ${fv.range.map(x => x.toFixed(3)).join(' … ')}${fv.isAnimatedField ? ' · animado' : ''}`));
+        return;
+      }
+      if (val.kind !== 'mesh' && val.kind !== 'curves') { showMode('mesh'); stats.replaceChildren(h('span', {}, `Este nodo da ${val.kind === 'scene' ? 'una escena de shader' : val.kind === 'layer' ? 'una capa de shader' : 'un número'}: se ve en el editor de shaders.`), timing); return; }
+      let mesh: en.Mesh;
+      if (val.kind === 'curves') {
+        const tubes = en.getOp('malla.tubos')!;
+        mesh = await tubes.cook({ seed: st.doc.seed }, { curvas: val }, en.resolveParams(tubes, { radio: val.extent * 0.004, lados: 4, afinar: false })) as en.Mesh;
+      } else mesh = val;
+      showMode('mesh');
+      last = mesh;
+      viewer.setMesh(mesh);
+      if (val.kind === 'curves') { stats.replaceChildren(h('span', {}, `${fmt(val.offsets.length - 1)} curvas · ${fmt(val.points.length / 3)} puntos (vistas como tubos finos)`), timing); return; }
+      const rep = en.inspectMesh(mesh);
       const integ = rep.nan ? 'valores NaN' : rep.boundaryEdges ? `${fmt(rep.boundaryEdges)} bordes abiertos` : 'cerrada';
       stats.replaceChildren(
         h('span', {}, `${fmt(rep.points)} puntos · ${fmt(rep.triangles)} triángulos`),
-        h('span', {}, `${r.ms.toFixed(0)} ms · ${r.cooked} cocinados, ${r.reused} reutilizados`),
+        timing,
         h('span', { title: 'Aristas compartidas por más de dos triángulos: aparecen donde la forma es más fina que una celda' }, `Malla ${integ}${rep.nonManifoldEdges ? ` · ${fmt(rep.nonManifoldEdges)} aristas finas` : ''}`));
     } catch (e) {
       if (c.signal.aborted) return;
@@ -151,5 +200,5 @@ export function buildGeometryLab(o: GeoLabOptions): { el: HTMLElement; dispose()
   const el = h('div', { class: 'sx-geo' }, side, h('div', { class: 'sx-geo__main' }, stage, stats, warn));
   if (viewer.error) stats.textContent = viewer.error;
   if (st.doc) { src.value = st.source; renderNodes(); schedule(0); } else load(journey.length ? `viaje:${journey[0].id}` : 'tpl:giroide');
-  return { el, dispose: () => { alive = false; ctrl?.abort(); clearTimeout(timer); viewer.dispose(); } };
+  return { el, dispose: () => { alive = false; ctrl?.abort(); clearTimeout(timer); clearTimeout(rangeTimer); viewer.dispose(); fview?.dispose(); } };
 }

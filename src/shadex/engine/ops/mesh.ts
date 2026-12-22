@@ -15,12 +15,14 @@ defineOp({
     nump('resolucion', 'Resolución (celdas por eje)', 96, 16, 224, 1),
     nump('extension', 'Tamaño de la región (0 = automático)', 0, 0, 20, 0.1),
     { key: 'cerrar', label: 'Cerrar en los bordes de la región', type: 'bool', default: true },
+    { key: 'adaptativo', label: 'Muestreo adaptativo (misma malla, menos cálculo)', type: 'bool', default: true },
+    nump('tiempo', 'Instante (s) para campos animados', 0, 0, 60, 0.05),
   ],
   memory: p => (n(p, 'resolucion') + 1) ** 3 * 8,
   warn: p => (n(p, 'resolucion') > 176 ? 'más de 176 celdas por eje puede tardar varios segundos y pesar decenas de MB' : null),
   cook: (ctx, i, v) => {
     const f = i.campo as FieldValue;
-    return surfaceNets(f, { resolution: n(v, 'resolucion'), extent: n(v, 'extension') || f.extent, close: !!v.cerrar, signal: ctx.signal, progress: ctx.progress });
+    return surfaceNets(f, { resolution: n(v, 'resolucion'), extent: n(v, 'extension') || f.extent, close: !!v.cerrar, adaptive: !!v.adaptativo, time: n(v, 'tiempo'), signal: ctx.signal, progress: ctx.progress });
   },
 });
 
@@ -31,9 +33,9 @@ defineOp({
   cook: (_c, i, v) => (n(v, 'pasadas') > 0 ? taubin(meshIn(i), Math.round(n(v, 'pasadas'))) : meshIn(i)),
 });
 
-const hex = (h: string): [number, number, number] => { const v = parseInt(String(h).replace('#', '').slice(0, 6).padEnd(6, '0'), 16); return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255]; };
+export const hex = (h: string): [number, number, number] => { const v = parseInt(String(h).replace('#', '').slice(0, 6).padEnd(6, '0'), 16); return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255]; };
 /** three-stop ramp in linear-ish space */
-function ramp(t: number, a: number[], b: number[], c: number[], out: Float32Array, o: number) {
+export function ramp(t: number, a: number[], b: number[], c: number[], out: Float32Array, o: number) {
   t = Math.min(1, Math.max(0, t));
   const [x, y, u] = t < 0.5 ? [a, b, t * 2] : [b, c, t * 2 - 1];
   const s = u * u * (3 - 2 * u);

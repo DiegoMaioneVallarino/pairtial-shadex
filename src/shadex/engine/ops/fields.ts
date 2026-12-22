@@ -4,8 +4,9 @@
  * Families: primitive fields, the geometries of the fractal journey ported 1:1, combinations, domain
  * transforms and deformations.
  */
+import { hash2i, valueNoise2 } from '../noise';
 import {
-  P, num, add, sub, mul, div, neg, abs, floor, fract, sin, cos, min, max, clamp, mix, length, dot, vec2, vec3, swz, X, Y, Z,
+  P, TIME, num, add, sub, mul, div, neg, abs, floor, fract, sin, cos, min, max, clamp, mix, length, dot, vec2, vec3, swz, X, Y, Z,
   maxc, minc, smin, smax, step, atan2, pow, mod, type E,
 } from '../expr';
 import { defineOp, getOp, type OpParam, type Inputs, type ParamValues } from '../registry';
@@ -83,12 +84,14 @@ prim('sdf.menger', 'Esponja de Menger', 'Fractal clásico: un cubo al que se le 
   }, v => n(v, 'tamano') * 1.15);
 
 /* the fractal journey's geometries, ported 1:1 from sx_geo (accum) ----------------------------- */
-export const VIAJE_GEOS = ['Tubos', 'Celosía (Shane)', 'Giroide', 'Cajas', 'Toros', 'Octaedros', 'Marcos', 'Prismas (superfórmula)', 'Celosía de Menger (Flythrough)'];
+export const VIAJE_GEOS = ['Tubos', 'Celosía (Shane)', 'Giroide', 'Cajas', 'Toros', 'Octaedros', 'Marcos', 'Prismas (superfórmula)', 'Celosía de Menger (Flythrough)', 'Mar', 'Pasillo abstracto', 'Campo de cubos', 'Subdivisión en bloques'];
 /** index in VIAJE_GEOS → index in sx_geo */
-export const VIAJE_GEO_INDEX = [0, 1, 2, 3, 4, 5, 7, 8, 10];
+export const VIAJE_GEO_INDEX = [0, 1, 2, 3, 4, 5, 7, 8, 10, 9, 11, 12, 13];
+/** geometries whose randomness uses the engine's exact hash instead of the shader's (same structure, other draw) */
+export const VIAJE_GEO_REHASHED = [9, 13];
 const sminP = (a: E, b: E, k: number) => { const h = clamp(add(0.5, div(mul(0.5, sub(b, a)), k)), 0, 1); return sub(mix(b, a, h), mul(k, mul(h, sub(1, h)))); };
 const cross3 = (p: E) => min(max(X(p), Y(p)), min(max(Y(p), Z(p)), max(X(p), Z(p))));
-export interface GeoParams { size: number; radius: number; planes: number; sfM: number; sfN: number; repeat: boolean }
+export interface GeoParams { size: number; radius: number; planes: number; sfM: number; sfN: number; repeat: boolean; disorder?: number; time?: E }
 export function viajeGeo(Pc: E, g: number, o: GeoParams): E {
   const { size: sz, radius: rad, planes } = o;
   if (g === 0) { const a = abs(sub(fract(Pc), 0.5)); return min(sub(length(swz(a, 'xy')), rad), add(min(X(a), Y(a)), 1e-3 + (1 - planes) * 2)); }
@@ -116,6 +119,24 @@ export function viajeGeo(Pc: E, g: number, o: GeoParams): E {
     tube = max(tube, sub(sub(cross3(p), 1 / 9), 0.035));
     return min(panel, tube);
   }
+  const T = o.time ?? num(0), dis = o.disorder ?? 0;
+  if (g === 9) return mul(sub(add(0.55, mul(seaH(mul(swz(Pc, 'xz'), 1.2), T), 0.25)), Y(Pc)), 0.45);
+  if (g === 11) {
+    // abstract corridor (Shane): square tube along a sinusoid, walls broken by triangle noise, plus a floor
+    const sf = surfF(sub(Pc, vec3(0, mul(cos(div(Z(Pc), 3)), 0.15), 0)));
+    const z = Z(Pc), corr = vec2(mul(mul(sin(div(z, 24)), cos(div(z, 12))), 12), 0);
+    const tun = mul(abs(sub(swz(Pc, 'xy'), corr)), vec2(0.5, 0.7071));
+    const n = add(sub(1, max(X(tun), Y(tun))), sub(0.5, sf));
+    return min(n, add(Y(Pc), 1));
+  }
+  if (g === 12) {
+    // transparent cube field: rounded cubes nudged off their cell centres (integer-hashed offsets)
+    const fl = floor(Pc);
+    const o3 = mul(vec3(hash2i(add(swz(fl, 'xy'), mul(Z(fl), vec2(7, 13)))), hash2i(add(swz(fl, 'yz'), vec2(3, 5))), hash2i(add(swz(fl, 'zx'), vec2(9, 11)))), 0.4 * dis);
+    const c = sub(fract(add(Pc, o3)), 0.5), r = sub(dot(c, c), 0.21);
+    return sub(add(mul(maxc(abs(c)), 0.95), mul(r, 0.05)), sz * 0.875);
+  }
+  if (g === 13) return subdivBlocks(Pc, T, dis);
   const c = o.repeat ? sub(Pc, floor(add(Pc, 0.5))) : Pc;
   if (g === 3) return sdBox(c, sz, sz * 0.25);
   if (g === 4) return sub(length(vec2(sub(length(swz(c, 'xz')), sz), Y(c))), sz * Math.min(0.9, Math.max(0.05, rad * 2)));
@@ -132,6 +153,57 @@ export function viajeGeo(Pc: E, g: number, o: GeoParams): E {
   }
   throw new Error(`geometría ${g} sin portar`);
 }
+/* helpers of the ported geometries ---------------------------------------------------------- */
+function seaOctExact(uv0: E): E {
+  let uv = div(add(uv0, valueNoise2(uv0)), 2.5);
+  uv = vec2(sub(mul(X(uv), 0.6), mul(Y(uv), 0.8)), add(mul(X(uv), 0.8), mul(Y(uv), 0.6)));
+  const s = sub(1, abs(sin(uv))), c = abs(cos(uv));
+  const m = vec2(mix(X(s), X(c), X(s)), mix(Y(s), Y(c), Y(s)));
+  return sub(1, pow(mul(X(m), Y(m)), 0.65));
+}
+function seaH(xz: E, T: E): E { let uv = add(xz, mul(T, 0.5)), amp = 0.6, v: E = num(0); for (let k = 0; k < 3; k++) { v = add(v, mul(seaOctExact(uv), amp)); amp *= 0.3; uv = mul(uv, 2); } return v; }
+const tri = (x: E) => abs(sub(sub(x, floor(x)), 0.5));
+const surfF = (p: E) => dot(tri(add(mul(p, 0.5), swz(tri(mul(p, 0.25)), 'yzx'))), vec3(0.666, 0.666, 0.666));
+const box2 = (p: E, b: E, r: number) => { const d = add(sub(abs(p), b), r); return sub(add(min(max(X(d), Y(d)), 0), length(max(d, 0))), r); };
+const extr = (sdf: E, pz: E, h: E, r: number) => { const w = add(vec2(sdf, sub(abs(pz), h)), r); return sub(add(min(max(X(w), Y(w)), 0), length(max(w, 0))), r); };
+const smaxS = (a: E, b: E, k: number) => { const f = max(0, sub(1, div(abs(sub(b, a)), k))); return add(max(a, b), mul(mul(f, f), k * 0.25)); };
+/** quarter-step ids → exact integers before hashing */
+const qh = (v: E, o: number) => hash2i(add(floor(add(mul(v, 4), 0.5)), vec2(o, o * 3 + 1)));
+function hfB(p: E): E { const x = add(mul(min(div(abs(X(p)), 2), 1), 0.7), 0.3); const hh = add(dot(sin(sub(mul(p, 2), mul(cos(mul(swz(p, 'yx'), 3)), 1.5))), vec2(0.25, 0.25)), 0.5); return clamp(mul(hh, x), 0, 1); }
+/** random subdivision blocks (Shane): offset brick cells split three times, extruded, domed, bored */
+function subdivBlocks(P3: E, T: E, dis: number): E {
+  const sc = 3, mgn = 0.35;
+  let q = swz(P3, 'xz');
+  let iq = add(floor(div(q, sc)), 0.5);
+  const odd = step(0.5, mod(sub(Y(iq), 0.5), 2));
+  q = vec2(sub(X(q), mul(odd, sc * 0.5)), Y(q));
+  iq = add(floor(div(q, sc)), 0.5);
+  q = sub(q, mul(iq, sc));
+  iq = add(iq, vec2(mul(odd, 0.5), 0));
+  let lo: E = vec2(-sc / 2, -sc / 2), hi: E = vec2(sc / 2, sc / 2), idd: E = vec2(0, 0);
+  const ro = vec2(qh(iq, 0), qh(iq, 7));
+  for (let k = 0; k < 3; k++) {
+    const rs = add(idd, add(ro, vec2((3 / (k + 1)) * 117.3, (5 / (k + 1)) * 117.3)));
+    const ra = add(mul(sin(add(mul(rs, TAU), T)), 0.5 * (1 - mgn * 2)), 0.5);
+    const sp = add(lo, mul(sub(hi, lo), ra));
+    const st = step(0, sub(q, sp));
+    idd = add(idd, div(st, 2 ** k));
+    lo = add(lo, mul(sub(sp, lo), st)); hi = add(sp, mul(sub(hi, sp), st));
+  }
+  const dim = sub(hi, lo), c = mul(add(lo, hi), 0.5);
+  q = sub(q, c); iq = add(iq, div(c, sc));
+  const h = add(mul(hfB(mul(iq, 3)), 1.4), 0.1);
+  const gP = vec3(X(q), add(sub(Y(P3), mul(h, 0.5)), 0.5), Y(q));
+  const gD = vec3(sub(mul(X(dim), 0.5), 0.005), add(mul(h, 0.5), 0.5), sub(mul(Y(dim), 0.5), 0.005));
+  let d = extr(box2(swz(gP, 'xz'), swz(gD, 'xz'), 0.03), Y(gP), add(Y(gD), 0.025), 0.03);
+  d = smaxS(d, sub(length(sub(gP, vec3(0, add(Y(gD), -1.5 + 0.025), 0))), 1.5), 0.03);
+  if (dis > 0) {
+    const bore = (k: number, sw: string) => { const on = step(qh(idd, 20 + k * 5), dis); return mix(d, smaxS(d, mul(box2(swz(gP, sw), sub(swz(gD, sw), 0.12), 0.003), -1), 0.03), on); };
+    d = bore(0, 'yz'); d = bore(1, 'xz'); d = bore(2, 'xy');
+  }
+  return min(d, add(Y(P3), 1));
+}
+
 /** sx_accD without facets: fold → geometry A (and B: morph / smooth union) → scale back */
 export function viajeField(W: E, v: { scale: number; fold: number; form: number; geoA: number; geoB: number; morph: number; union: number } & GeoParams): E {
   let Pc = div(W, v.scale), dr: E = num(1);
@@ -157,10 +229,11 @@ defineOp({
     nump('size', 'Tamaño del objeto', 0.25, 0.02, 0.5), nump('radius', 'Radio / grosor', 0.15, 0.01, 0.5), nump('planes', 'Planos (tubos)', 1, 0, 1),
     nump('sfM', 'Puntas (superfórmula)', 5, 1, 12, 1), nump('sfN', 'Curvatura (superfórmula)', 1.5, 0.3, 4),
     nump('pliegue', 'Pliegue kaliset', 0, 0, 3, 1), nump('forma', 'Forma del pliegue', 0.53, 0.3, 0.8),
+    nump('desorden', 'Desorden (cubos, subdivisión)', 0, 0, 1), nump('animacion', 'Velocidad de animación (mar, subdivisión)', 0, 0, 3),
   ],
   cook: (_c, _i, v) => {
     const geo = (s: string) => VIAJE_GEO_INDEX[VIAJE_GEOS.indexOf(s)];
-    const conf = { scale: n(v, 'escala'), fold: Math.round(n(v, 'pliegue')), form: n(v, 'forma'), geoA: geo(v.geoA as string), geoB: v.geoB === 'Ninguna' ? 0 : geo(v.geoB as string) + 1, morph: n(v, 'morph'), union: n(v, 'union'), size: n(v, 'size'), radius: n(v, 'radius'), planes: n(v, 'planes'), sfM: n(v, 'sfM'), sfN: n(v, 'sfN'), repeat: !!v.repetir };
+    const conf = { scale: n(v, 'escala'), fold: Math.round(n(v, 'pliegue')), form: n(v, 'forma'), geoA: geo(v.geoA as string), geoB: v.geoB === 'Ninguna' ? 0 : geo(v.geoB as string) + 1, morph: n(v, 'morph'), union: n(v, 'union'), size: n(v, 'size'), radius: n(v, 'radius'), planes: n(v, 'planes'), sfM: n(v, 'sfM'), sfN: n(v, 'sfN'), repeat: !!v.repetir, disorder: n(v, 'desorden'), time: n(v, 'animacion') > 0 ? mul(TIME, n(v, 'animacion')) : undefined };
     return sdfv(p => viajeField(p, conf), Math.max(1.5, conf.scale * 1.5));
   },
 });
@@ -173,23 +246,23 @@ defineOp({
 });
 
 /* combine --------------------------------------------------------------------------------------- */
-const two = (id: string, label: string, hint: string, f: (a: E, b: E, v: ParamValues) => E, params: OpParam[]) =>
+const two = (id: string, label: string, hint: string, f: (a: E, b: E, v: ParamValues) => E, params: OpParam[], ext: (a: number, b: number) => number = Math.max) =>
   defineOp({ id, label, hint, family: 'combinar', output: 'sdf', backends: ['js', 'glsl'], domain: 'espacio', temporal: 'estático', cost: 'ligero', params,
     inputs: [{ key: 'a', label: 'A', type: 'sdf' }, { key: 'b', label: 'B', type: 'sdf' }],
-    cook: (_c, i, v) => { const a = fieldIn(i, 'a'), b = fieldIn(i, 'b'); return sdfv(p => f(a.at(p), b.at(p), v), Math.max(a.extent, b.extent)); } });
+    cook: (_c, i, v) => { const a = fieldIn(i, 'a'), b = fieldIn(i, 'b'); return sdfv(p => f(a.at(p), b.at(p), v), ext(a.extent, b.extent)); } });
 defineOp({
   id: 'comb.union', label: 'Unión', family: 'combinar', hint: 'Junta varios sólidos; con suavidad se funden', output: 'sdf', backends: ['js', 'glsl'], domain: 'espacio', temporal: 'estático', cost: 'ligero',
   inputs: [{ key: 'campos', label: 'Sólidos', type: 'sdf', multi: true }], params: [nump('suavidad', 'Suavidad', 0, 0, 1)],
   validate: () => null,
   cook: (_c, i, v) => { const fs = (i.campos as FieldValue[]) ?? []; if (!fs.length) throw new Error('sin sólidos que unir'); return sdfv(p => fs.slice(1).reduce((d, f) => smin(d, f.at(p), n(v, 'suavidad')), fs[0].at(p)), Math.max(...fs.map(f => f.extent))); },
 });
-two('comb.interseccion', 'Intersección', 'Solo lo que ocupan los dos', (a, b, v) => smax(a, b, n(v, 'suavidad')), [nump('suavidad', 'Suavidad', 0, 0, 1)]);
-two('comb.resta', 'Resta', 'A menos B', (a, b, v) => smax(a, neg(b), n(v, 'suavidad')), [nump('suavidad', 'Suavidad', 0, 0, 1)]);
+two('comb.interseccion', 'Intersección', 'Solo lo que ocupan los dos', (a, b, v) => smax(a, b, n(v, 'suavidad')), [nump('suavidad', 'Suavidad', 0, 0, 1)], Math.min);   // fits inside the smaller
+two('comb.resta', 'Resta', 'A menos B', (a, b, v) => smax(a, neg(b), n(v, 'suavidad')), [nump('suavidad', 'Suavidad', 0, 0, 1)], a => a);
 two('comb.mezcla', 'Transformar A → B', 'Interpola las dos distancias: una forma se convierte en la otra', (a, b, v) => mix(a, b, n(v, 't')), [nump('t', 'Cantidad', 0.5, 0, 1)]);
 
 /* domain ---------------------------------------------------------------------------------------- */
 const dom = (id: string, label: string, hint: string, params: OpParam[], warp: (p: E, v: ParamValues) => E, post: (d: E, v: ParamValues, p: E) => E = d => d, ext: (e: number, v: ParamValues) => number = e => e) =>
-  defineOp({ id, label, hint, family: 'dominio', output: 'sdf', backends: ['js', 'glsl'], domain: 'espacio', temporal: 'estático', cost: 'ligero', params,
+  defineOp({ id, label, hint, family: id.startsWith('def.') ? 'deformar' : 'dominio', output: 'sdf', backends: ['js', 'glsl'], domain: 'espacio', temporal: 'estático', cost: 'ligero', params,
     inputs: [{ key: 'campo', label: 'Sólido', type: 'sdf' }],
     cook: (_c, i, v) => { const f = fieldIn(i, 'campo'); return sdfv(p => post(f.at(warp(p, v)), v, p), ext(f.extent, v)); } });
 dom('dom.mover', 'Mover', 'Traslada el sólido', [nump('x', 'X', 0, -10, 10), nump('y', 'Y', 0, -10, 10), nump('z', 'Z', 0, -10, 10)],
@@ -198,6 +271,8 @@ dom('dom.rotar', 'Rotar', 'Gira el sólido (grados)', [nump('x', 'Eje X', 0, -18
   (p, v) => rotate(p, n(v, 'x'), n(v, 'y'), n(v, 'z')), undefined, e => e * 1.05);
 dom('dom.escalar', 'Escalar', 'Cambia el tamaño sin deformar la distancia', [nump('s', 'Escala', 1, 0.05, 10)],
   (p, v) => div(p, n(v, 's')), (d, v) => mul(d, n(v, 's')), (e, v) => e * n(v, 's'));
+dom('dom.estirar', 'Estirar', 'Escala distinta por eje (la distancia se corrige por el eje más comprimido)', [nump('x', 'X', 1, 0.05, 10), nump('y', 'Y', 1, 0.05, 10), nump('z', 'Z', 1, 0.05, 10)],
+  (p, v) => div(p, vec3(n(v, 'x'), n(v, 'y'), n(v, 'z'))), (d, v) => mul(d, Math.min(n(v, 'x'), n(v, 'y'), n(v, 'z'))), (e, v) => e * Math.max(n(v, 'x'), n(v, 'y'), n(v, 'z')));
 dom('dom.torcer', 'Torcer', 'Retuerce el sólido alrededor del eje vertical', [nump('vueltas', 'Torsión (rad por unidad)', 1, -8, 8)],
   (p, v) => { const a = mul(Y(p), n(v, 'vueltas')), c = cos(a), s = sin(a); return vec3(sub(mul(c, X(p)), mul(s, Z(p))), Y(p), add(mul(s, X(p)), mul(c, Z(p)))); },
   (d, v) => mul(d, 1 / Math.sqrt(1 + (n(v, 'vueltas') * 0.8) ** 2)), e => e * 1.1);
@@ -227,6 +302,7 @@ defineOp({
     return sdfv(p => mul(add(f.at(p), mul(sub(push(p), 0.5), 2 * a)), 1 / (1 + Math.abs(a) * 1.5)), f.extent + Math.abs(a));
   },
 });
+dom('def.invertir', 'Invertir (complemento)', 'Lo sólido pasa a vacío y al revés', [], p => p, d => neg(d));
 dom('def.cascara', 'Cáscara', 'Vacía el sólido y deja una piel', [nump('grosor', 'Grosor', 0.05, 0.005, 1)], p => p, (d, v) => sub(abs(d), n(v, 'grosor')), (e, v) => e + n(v, 'grosor'));
 dom('def.redondear', 'Inflar', 'Engorda (o adelgaza) el sólido', [nump('r', 'Cantidad', 0.05, -1, 1)], p => p, (d, v) => sub(d, n(v, 'r')), (e, v) => e + Math.max(0, n(v, 'r')));
 dom('def.ondas', 'Ondas', 'Ondulación senoidal de la superficie', [nump('amplitud', 'Amplitud', 0.06, -0.5, 0.5), nump('frecuencia', 'Frecuencia', 6, 0.5, 40)], p => p,
