@@ -1069,6 +1069,7 @@ function hybridScene(r: Rng, tempo: number): { prog: { forma: PN; camino?: PN };
     tono: r.range(-0.5, 0.5), variedad: r.range(0.4, 1.2), blanco: r.range(0, 0.4), especular: r.range(0.8, 2.5), brilloEsp: r.range(20, 80), fresnel: r.range(0.6, 1.2), entornoInt: r.range(0.5, 1.2),
     dispersion: r.range(0, 0.3), pelicula: r.chance(0.3) ? r.range(0.3, 1) : 0, temperatura: r.range(0, 1), oclusion: r.chance(0.5) ? r.range(0.3, 1) : 0, cargas: r.chance(0.3) ? r.range(0.3, 1.2) : 0,
     brilloMarcha: r.chance(0.4) ? r.range(0.3, 1.2) : 0,
+    entornoGiro: r.range(-3, 3), entornoTinte: r.range(0, 0.7), tinteBrillo: r.range(0, 1), pulsoNitidez: r.range(3, 15), pulsoForma: r.range(0.5, 2),
   });
   const mode = wpk(r, [['vuelo', 1.2], ['objeto', 1.4], ['nebulosa', 0.8]] as [string, number][], () => '');
   if (mode === 'objeto') {
@@ -1284,19 +1285,25 @@ export function escenaScene(seed = newSeed(), only?: string[]): Scene {
       pasos: 110, paso: 1, alcance: 50, umbral: 0.001, fondo: 1,
       luzX: 0, luzY: r.range(0.5, 1.5), luzZ: r.range(1, 3), vaiven: r.range(0, 1), sombras: 1, sombraSuave: 0.0625, oclusion: r.range(0.5, 1), especular: r.range(1.5, 3), fresnel: 1, entornoInt: r.range(0.7, 1.3), relieve: r.range(0, 0.6),
       brilloMarcha: r.range(0.4, 1.4), cargas: r.chance(0.6) ? r.range(0.4, 1.5) : 0, niebla: r.range(0.02, 0.05), nieblaAnim: 0, pulsos: 0, resplandor: 0,
+      cargaPeriodo: r.range(3, 14), cargaVel: r.range(0.1, 0.8) * sgn(r), refraccion: r.range(1.15, 1.8), cuerpo: r.range(0.02, 0.15), tinteBrillo: r.chance(0.5) ? r.range(0.3, 1) : 0, entornoGiro: r.range(-3, 3), entornoTinte: r.range(0, 0.6),
       variedad: r.range(0.5, 1.2), tono: r.range(-0.5, 0.5),
     };
     fin = { vignette: r.range(0.2, 0.35), tonemap: r.range(0.2, 0.6) };
     title = 'Burbujas de vidrio';
   } else if (kind === 'pantalla') {
     prog = { forma: nd('sdf.esfera', { radio: 1 }) };
-    const patron = wpk(r, [[5, 3], [1, 1], [3, 1], [2, 1]] as [number, number][], v => `escena:patron:${v}`);
+    const patron = wpk(r, [[5, 3], [6, 2], [1, 1], [3, 1], [2, 1]] as [number, number][], v => `escena:patron:${v}`);
     params = {
-      camara: 2, trazado: 4, coords: 0, patron, colorPor: patron === 5 ? 5 : r.pick([0, 5]), metrica: r.int(0, 2), escala: patron === 5 ? r.range(0.5, 1.4) : r.range(2, 6), animPatron: r.range(0.3, 0.8),
-      variedad: r.range(0.7, 1.3), tono: r.range(-0.3, 0.3), blanco: 0, relieve: patron === 5 ? 0 : r.range(0, 1), deformacion: r.range(0, 0.15), ondas: 0, niveles: r.int(3, 6), coloreadas: r.range(0.3, 0.8),
+      camara: 2, trazado: 4, coords: 0, patron, colorPor: patron === 5 ? 5 : r.pick([0, 5]), metrica: r.int(0, 2), animPatron: r.range(0.3, 0.8),
+      variedad: r.range(0.7, 1.3), tono: r.range(-0.3, 0.3), blanco: 0, relieve: patron === 5 || patron === 6 ? 0 : r.range(0, 1), deformacion: patron === 6 ? 0 : r.range(0, 0.15), ondas: 0, niveles: r.int(3, 6), coloreadas: r.range(0.3, 0.8),
+      // every constant of the screen modules is drawn too
+      causIter: r.int(3, 7), causFinura: r.range(0.003, 0.012), causCurva: r.range(1.1, 1.7), causContraste: r.range(4, 11),
+      isoCiclo: r.range(8, 30), isoAgujero: r.range(0.25, 0.45), isoEsfera: r.range(0.14, 0.3), isoAltura: r.range(0.2, 0.6), isoPixeles: r.int(5, 16), isoActividad: r.range(0.5, 2), isoBrillo: r.range(3, 10), isoReflejo: r.range(0.1, 0.5), isoCaras: r.range(0.7, 1.6),
+      escala: patron === 6 ? r.range(1, 2.4) : patron === 5 ? r.range(0.5, 1.4) : r.range(2, 6), panGiro: patron === 6 ? 3.1416 : r.range(-0.5, 0.5),
+      panZoom: patron === 6 ? r.range(0, 0.35) : 0, panDistorsion: patron === 6 ? r.range(0, 0.15) : 0, panVel: patron === 6 ? r.range(0.05, 0.2) * sgn(r) : 0, panOnda: patron === 6 ? r.range(0, 0.7) : 0,
     };
     fin = { linear: 0, tonemap: 0, grain: 0.02 };
-    title = patron === 5 ? 'Cáusticas' : 'Patrón';
+    title = patron === 5 ? 'Cáusticas' : patron === 6 ? 'Cubos isométricos' : 'Patrón';
   } else if (kind === 'truchet') {
     prog = { forma: nd('sdf.truchet3d', { escala: 1, grosor: r.range(0.06, 0.16), potencia: r.pick([2, 3, 4, 8, 8, 12]), semilla: r.int(0, 999) }) };
     params = {

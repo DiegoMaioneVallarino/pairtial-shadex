@@ -755,6 +755,25 @@ cúpulas, burbujas de vidrio, patrones en pantalla, Truchet y anillos.
   - a veces una luz encima (cáusticas en modo suma o el halo de una forma procedural);
   - si se pasa del presupuesto, se le quitan pasos de trazado.
 
+**Todo es paramétrico, también lo que venía de las plantillas.** Las plantillas son solo un punto de partida.
+Nada de lo que recrean queda fijo:
+
+- **Geometría** (sección «Geometría (parámetros del programa)» del inspector):
+  - cada nodo del programa, y el camino si lo hay, muestra sus números como deslizadores, sus opciones como
+    desplegables y sus interruptores como casillas;
+  - el cambio se escribe en el programa al soltar (recompila);
+  - la estructura (añadir, quitar o cambiar nodos) se sigue editando en el laboratorio o como texto.
+- **Módulos de superficie**, con deslizadores en vivo y animables. Cada grupo solo aparece cuando su módulo está
+  en uso. Los valores por defecto reproducen la plantilla:
+  - Cubos isométricos: ciclo, agujero, esfera, altura, píxeles, actividad, brillo, reflejo, caras.
+  - Cáusticas: iteraciones, finura, curvatura, contraste.
+  - Vidrio: periodo y velocidad de las cargas, índice de refracción, cuerpo, tinte del brillo (del rojo/azul
+    original hacia la paleta).
+  - Atmósfera: nitidez y forma de los pulsos.
+  - Luz: giro y tinte del entorno.
+- **Varita**: también sortea estas constantes. Dos cubos isométricos o dos cáusticas generados no comparten ya
+  ciclo, densidad ni contraste.
+
 **Canales laterales** (`engine/aux.ts`): un operador marca la distancia que devuelve con datos extra (trampa de
 órbita, coordenadas de curva). Quien compila los encuentra bajo cualquier envoltura: escalas, uniones,
 complementos.

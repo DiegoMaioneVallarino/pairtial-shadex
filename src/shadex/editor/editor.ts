@@ -9,7 +9,8 @@ import { ShadexRenderer } from '../core/runtime';
 import { animValue } from '../core/compiler';
 import { toEmbed, toJSON, toShadertoy, encodeScene, decodeScene, validateScene } from '../core/export';
 import { generate, mutate, cross, breed, setTaste, newSeed, rng, randomInfluence, ARCHETYPES, sceneFingerprint, noveltyOf, sigBits, escenaScene, type Archetype } from '../core/generate';
-import { parseProgram, randomProgram, mutateProgram, nudgeProgram, describeProgram, countNodes, buildField, DEFAULT_PROGRAM } from '../engine/program';
+import { parseProgram, randomProgram, mutateProgram, nudgeProgram, describeProgram, countNodes, buildField, DEFAULT_PROGRAM, type ProgNode } from '../engine/program';
+import { getOp } from '../engine/registry';
 import { parseEscena, describeEscena, DEFAULT_ESCENA } from '../core/escena';
 import { ESCENA_PRESETS } from '../core/escenaPresets';
 import { emptyTaste, learn, topTraits, traitLabel, fingerprint, novelty, type Taste } from '../core/taste';
@@ -911,6 +912,15 @@ export class ShadexEditor {
     const paramSliders = (defs: ParamDef[], bag: Record<string, number>, prefix: string) => {
       const out: HTMLElement[] = [];
       let group: string | undefined;
+      // a programmable scene shows each group of controls only while its module is in use
+      if (defs === SHAPES.escena.params) {
+        const m = (k: string) => Math.round(bag[k] ?? defs.find(d => d.key === k)?.default ?? 0);
+        const tr = m('trazado'), use: Record<string, boolean> = {
+          'Cubos isométricos': m('patron') === 6, 'Cáusticas': m('patron') === 5, 'Pantalla': tr === 4,
+          'Vidrio': tr === 5 || m('acabado') === 2,
+        };
+        defs = defs.filter(d => !d.group || use[d.group] !== false);
+      }
       for (const d of defs) {
         if (d.group && d.group !== group) { group = d.group; out.push(h('div', { class: 'sx-subhead' }, d.group)); }
         if (d.options) {
@@ -935,6 +945,7 @@ export class ShadexEditor {
       h('div', { class: 'sx-inspector__head' }, icon(l.shape.type as keyof typeof ICON, 'sx-ico--shape sx-ico--lg'), name),
       h('p', { class: 'sx-hintline' }, shapeDef.hint),
       this.section('Forma', true, rndBtn, shapeSel, ...(l.shape.type === 'forma' ? this.programControls(l) : l.shape.type === 'escena' ? this.escenaControls(l) : []), ...paramSliders(shapeDef.params, l.shape.params, `${l.id}.shape`)),
+      ...(l.shape.type === 'escena' || l.shape.type === 'forma' ? [this.section('Geometría (parámetros del programa)', true, null, ...this.geometryControls(l))] : []),
       this.section('Material', true, null, shadeSel, h('div', { class: 'sx-field' }, h('label', { class: 'sx-field__label' }, 'Paleta'), palette), h('div', { class: 'sx-row-end' }, palBtn), litNote, ...paramSliders(shadeDef.params, l.shade.params, `${l.id}.shade`)),
       this.influenceSection(l, shapeDef),
       this.section('Color y espectro', l.color.mode !== 'ramp' || l.chroma.amount > 0 || l.chroma.spectral !== 0, null,
@@ -1390,6 +1401,57 @@ export class ShadexEditor {
         h('button', { class: 'sx-chip', title: 'Un pariente cercano: mismos operadores, otros valores', onclick: () => set(JSON.stringify(mutateProgram(prog, seedR(), 0.35))) }, 'Variar'),
         h('button', { class: 'sx-chip', title: 'Abre el programa como grafo de nodos en el laboratorio y expórtalo como malla 3D', onclick: () => this.openGeometry(`forma:${l.id}`) }, icon('cube'), 'Abrir en el laboratorio')),
     ];
+  }
+
+  /**
+   * Every parameter of every operator of a layer's program, as live controls: sliders for numbers,
+   * selects and checkboxes. The geometry is compiled into the shader, so a change is written a moment
+   * after the hand stops (one recompile, not one per pixel of drag).
+   */
+  private geometryControls(l: Layer): HTMLElement[] {
+    const isScene = l.shape.type === 'escena';
+    const holder = isScene ? (parseEscena(l.shape.program) ?? DEFAULT_ESCENA) : null;
+    const root: ProgNode | null = isScene ? holder!.forma : parseProgram(l.shape.program) ?? DEFAULT_PROGRAM;
+    if (!root) return [];
+    let timer = 0;
+    const write = () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        l.shape.program = JSON.stringify(isScene ? { ...holder!, forma: root } : root);
+        this.changed();
+        this.renderLayers();
+      }, 220);
+    };
+    const out: HTMLElement[] = [];
+    const nodes: { n: ProgNode; depth: number }[] = [];
+    const walk = (n: ProgNode, depth: number) => { nodes.push({ n, depth }); (n.k ?? []).forEach(c => walk(c, depth + 1)); };
+    walk(root, 0);
+    if (isScene && holder!.camino && !nodes.some(x => x.n === holder!.camino)) walk(holder!.camino, 0);
+    for (const { n, depth } of nodes) {
+      const op = getOp(n.op);
+      if (!op) continue;
+      const editable = op.params.filter(d => d.type === 'number' || d.type === 'select' || d.type === 'bool');
+      out.push(h('div', { class: 'sx-subhead sx-geo-node', style: `padding-left:${depth * 10}px`, title: op.hint ?? '' }, `${'› '.repeat(Math.min(depth, 1))}${op.label}`));
+      n.p = n.p ?? {};
+      for (const d of editable) {
+        const bag = n.p;
+        if (d.type === 'number') {
+          const lo = d.min ?? -10, hi = d.max ?? 10;
+          out.push(this.slider({ label: d.label, min: lo, max: hi, step: d.step ?? 0.01, default: d.default as number },
+            () => (typeof bag[d.key] === 'number' ? (bag[d.key] as number) : (d.default as number)),
+            v => { bag[d.key] = d.step === 1 ? Math.round(v) : +v.toFixed(5); write(); }));
+        } else if (d.type === 'select') {
+          out.push(this.select<string>(d.label, (d.options ?? []).map(o => [o, o] as [string, string]), () => String(bag[d.key] ?? d.default), v => { this.record(); bag[d.key] = v; write(); }));
+        } else {
+          const cb = h('input', { type: 'checkbox' }) as HTMLInputElement;
+          cb.checked = bag[d.key] === undefined ? !!d.default : !!bag[d.key];
+          cb.addEventListener('change', () => { this.record(); bag[d.key] = cb.checked; write(); });
+          out.push(h('label', { class: 'sx-check' }, cb, d.label));
+        }
+      }
+    }
+    out.push(h('p', { class: 'sx-hintline' }, 'Los números de la geometría se compilan en el shader: cambian al soltar el control. Para cambiar la estructura (añadir, quitar o cambiar operadores) usa «Abrir en el laboratorio» o «Editar programa».'));
+    return out;
   }
 
   /** takes the program, modules, numbers and palette of the scene layer of `src` */
