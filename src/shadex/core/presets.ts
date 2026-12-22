@@ -167,6 +167,47 @@ export const PRESETS: Record<string, () => Scene> = {
     ]);
   },
 
+  espejo: () => {
+    const trip = makeLayer('accum', 'emit', {
+      name: 'Espejo fractal', palette: ['#3a1a6a', '#cc66cc', '#ffffff'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { kind: 0, steps: 64, speed: 1, scale: 1, camX: -0.36, camY: -0.2, fisheye: 0, spin: 0, radius: 0.175, twist: 1, glitch: 1, planes: 1 },
+      shade: { flow: 0, intensity: 1.15, base: 0.22, mirror: 0.9, spec: 1.2, opacity: 1 },
+      color: { mode: 'cosine', freq: 1, spread: 0.3 },
+    });
+    return scene('Espejo fractal', 1.6, { base: '#000000', drift: 0, points: [off, off, off, off] }, [trip],
+      { exposure: 1, tonemap: 0.3, contrast: 1, saturation: 1.05, vignette: 0, grain: 0.06, linear: 0 });
+  },
+
+  membranas: () => {
+    const trip = makeLayer('accum', 'emit', {
+      name: 'Celosía translúcida', palette: ['#0a0705', '#b9a48c', '#fff1dc'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { kind: 1, steps: 64, speed: 1, scale: 1, camX: 0, camY: 0, fisheye: 1, spin: 0.375, thick: 0.0125 },
+      shade: { flow: 0, intensity: 1.4, base: 1, mirror: 0.25, spec: 1.1, opacity: 1 },
+    });
+    return scene('Celosía translúcida', 1.6, { base: '#000000', drift: 0, points: [off, off, off, off] }, [trip],
+      { exposure: 1.05, tonemap: 0.4, contrast: 1.05, saturation: 1, vignette: 0.35, grain: 0.08, linear: 0 });
+  },
+
+  estrellas: () => {
+    const trip = makeLayer('accum', 'emit', {
+      name: 'Nido de estrellas', palette: ['#0a0f30', '#7d97ff', '#fff3dd'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { kind: 2, steps: 60, speed: 1, scale: 1, camX: 0, camY: 0, spin: 0.375, iter: 13, form: 0.53, fade: 0.73 },
+      shade: { flow: 0, intensity: 1.1, base: 1, mirror: 0.1, spec: 0.6, opacity: 1 },
+    });
+    return scene('Nido de estrellas', 1.6, { base: '#000000', drift: 0, points: [off, off, off, off] }, [trip],
+      { exposure: 1, tonemap: 0.3, contrast: 1.05, saturation: 1.05, vignette: 0.2, grain: 0.06, linear: 0 });
+  },
+
+  marabajo: () => {
+    const sea = makeLayer('accum', 'emit', {
+      name: 'Mar desde abajo', palette: ['#06345e', '#0f7898', '#f5fadc'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { kind: 3, steps: 60, speed: 1, scale: 1, camX: 0, camY: 0, bubbles: 1, shafts: 1 },
+      shade: { flow: 0, intensity: 1.25, base: 1, mirror: 0, spec: 0.8, opacity: 1 },
+    });
+    return scene('Mar desde abajo', 1.6, { base: '#041a30', drift: 0, points: [off, off, off, off] }, [sea],
+      { exposure: 1, tonemap: 0.3, contrast: 1.05, saturation: 1.05, vignette: 0.3, grain: 0.06, linear: 0 });
+  },
+
   dado: () => {
     const die = makeLayer('volume', 'holo', {
       name: 'Dado holográfico', palette: ['#1d1a3a', '#8c8fd8', '#f4f2ff'], warp: { amount: 0, scale: 1, speed: 0 },
@@ -521,7 +562,7 @@ export const PRESETS: Record<string, () => Scene> = {
 };
 
 export const PRESET_LABELS: Record<string, string> = {
-  esfera: 'Esfera Apple (resplandor espacial)',
+  esfera: 'Esfera Apple (resplandor espacial)', espejo: 'Espejo fractal (Happy Accident)', membranas: 'Celosía translúcida (membranas de luz)', estrellas: 'Nido de estrellas (kaliset)', marabajo: 'Mar desde abajo (oleaje, rayos de luz)',
   nebulosa: 'Nebulosa (campo procedural, estrellas)', pulso: 'Pulso (anillo fractal, aberración, bucle)', arcoiris: 'Arcoíris suave (polar, espectro)', nudo35: 'Nudo (3, 5) con filetes', dado: 'Dado holográfico (3D, holofoil)', celosia: 'Celosía de vidrio (3D, dispersión)', tunel: 'Túnel de cajas (3D, glow volumétrico)', giroide: 'Giroide (3D, seda)',
   hopf: 'Fibración de Hopf', nudo: 'Nudo tórico', laminas: 'Láminas iridiscentes', mosaico: 'Mosaico hexagonal',
   liquido: 'Fusión líquida (fusión, transformación, barrido)', flor: 'Flor de luz (símbolo, máscara, animación)', materiallab: 'Esfera de luz (Material Lab)', bisel: 'Emblema biselado',

@@ -175,6 +175,30 @@ export const SHAPES: Record<ShapeType, PrimitiveDef & { instanced: boolean; maxI
       p('steps', 'Calidad (pasos)', 24, 120, 64, 1, { int: true, safe: [56, 72], group: 'Trazado' }),
     ],
   },
+  accum: {
+    label: 'Viaje fractal', hint: 'Viajes de luz acumulada a lo largo del rayo: espejo fractal (Happy Accident), membranas translúcidas, nido de estrellas o el mar visto desde abajo. Úsalo con el material Emisión',
+    instanced: false,
+    params: [
+      p('kind', 'Modo de viaje', 0, 3, 0, 1, { int: true, options: ['Espejo fractal (Happy Accident)', 'Celosía translúcida', 'Nido de estrellas', 'Mar desde abajo'], group: 'Viaje' }),
+      p('steps', 'Pasos (calidad y coste)', 16, 120, 60, 1, { int: true, safe: [48, 70], group: 'Viaje' }),
+      p('speed', 'Velocidad de viaje', 0, 3, 1, 0.01, { safe: [0.5, 1.2], group: 'Viaje' }),
+      p('scale', 'Escala de celda', 0.3, 3, 1, 0.01, { safe: [0.8, 1.3], group: 'Viaje' }),
+      p('camX', 'Cámara horizontal', -0.8, 0.8, 0, 0.01, { safe: [-0.4, 0.4], group: 'Viaje' }),
+      p('camY', 'Cámara vertical', -0.8, 0.8, 0, 0.01, { safe: [-0.3, 0.3], group: 'Viaje' }),
+      p('fisheye', 'Ojo de pez', 0, 1, 0, 0.01, { safe: [0, 1], group: 'Viaje' }),
+      p('spin', 'Giro de cámara', -2, 2, 0.375, 0.005, { safe: [0.1, 0.5], group: 'Viaje' }),
+      p('radius', 'Radio de los tubos', 0.02, 0.45, 0.175, 0.005, { safe: [0.12, 0.24], group: 'Espejo fractal' }),
+      p('twist', 'Torsión con la profundidad', -2, 2, 1, 0.01, { safe: [0.7, 1.3], group: 'Espejo fractal' }),
+      p('glitch', 'Matriz rota (el “accidente”)', 0, 1, 1, 0.01, { safe: [0.7, 1], group: 'Espejo fractal' }),
+      p('planes', 'Planos entre tubos', 0, 1, 1, 0.01, { safe: [0.6, 1], group: 'Espejo fractal' }),
+      p('thick', 'Grosor de membrana', 0.003, 0.05, 0.0125, 0.0005, { safe: [0.01, 0.018], group: 'Celosía translúcida' }),
+      p('iter', 'Iteraciones', 4, 16, 13, 1, { int: true, safe: [11, 14], group: 'Nido de estrellas' }),
+      p('form', 'Forma fractal', 0.4, 0.7, 0.53, 0.005, { safe: [0.5, 0.56], group: 'Nido de estrellas' }),
+      p('fade', 'Desvanecido con la distancia', 0.5, 0.9, 0.73, 0.005, { safe: [0.7, 0.76], group: 'Nido de estrellas' }),
+      p('bubbles', 'Burbujas', 0, 1, 1, 0.01, { safe: [0.5, 1], group: 'Mar desde abajo' }),
+      p('shafts', 'Rayos de luz', 0, 2, 1, 0.01, { safe: [0.7, 1.3], group: 'Mar desde abajo' }),
+    ],
+  },
   field: {
     label: 'Campo procedural', hint: 'Ruido fractal con distorsión: nebulosas, humo, mármol, horizontes. El umbral recorta una isolínea',
     instanced: false,
@@ -265,6 +289,17 @@ export const SHADES: Record<ShadeType, PrimitiveDef> = {
       p('iridescence', 'Iridiscencia', 0, 1, 0.15, 0.01, { safe: [0, 0.6] }),
       p('tint', 'Tinte', 0, 1, 0.3, 0.01, { safe: [0.1, 0.6] }),
       p('dispersion', 'Dispersión (arcoíris en el borde)', 0, 1, 0, 0.01, { safe: [0, 0.5] }),
+    ],
+  },
+  emit: {
+    label: 'Emisión', hint: 'Luz acumulada: pensado para Viaje fractal (reflejo de espejo, brillo especular, compresión tanh). En otras formas emite su color',
+    params: [
+      flow,
+      p('intensity', 'Exposición', 0, 4, 1, 0.01, { safe: [0.8, 1.4] }),
+      p('base', 'Color de paleta', 0, 2, 0.2, 0.01, { safe: [0.1, 0.4] }),
+      p('mirror', 'Reflejo de espejo', 0, 1.5, 0.9, 0.01, { safe: [0.6, 1] }),
+      p('spec', 'Brillo especular', 0, 3, 1.2, 0.01, { safe: [0.8, 1.6] }),
+      p('opacity', 'Opacidad', 0, 1, 1, 0.01, { safe: [1, 1] }),
     ],
   },
   holo: {
@@ -789,6 +824,162 @@ Hit shapeVolume(vec2 p,float i,float t,float px,float kind,float sz,float rd,flo
   if(glow>0.){ float gv=clamp(acc*glow,0.,1.); h.cov=max(h.cov,gv); if(!hit) h.t=tun?fract(tAt*.05/sz):.5; }
   return h;
 }`,
+  accum: /* glsl */ `
+// ---- Viaje fractal: light accumulated along the ray (no single surface). The Hit is flagged with w<0:
+// m = accumulated light, t = palette coordinate, n.y = mean reflection height, g = (specular share, palette weight)
+float sx_shL(vec3 p){
+  vec2 c; p=abs(fract(p/3.)*3.-1.5);
+  c.x=min(max(p.x,p.y),min(max(p.y,p.z),max(p.x,p.z)))-.75;
+  p=abs(fract(p*4./3.)*.75-.375); c.y=min(p.x,min(p.y,p.z));
+  return max(abs(c.x),abs(c.y))*.75+length(c)*.25-.1;
+}
+float sx_seaOct(vec2 uv){
+  uv=(uv+sx_noise(uv))/2.5; uv=vec2(uv.x*.6-uv.y*.8,uv.x*.8+uv.y*.6);
+  vec2 s=1.-abs(sin(uv)), c=abs(cos(uv)); uv=mix(s,c,s);
+  return 1.-pow(uv.x*uv.y,.65);
+}
+float sx_sea(vec3 p,float T){
+  vec2 uv=p.xz+T*.5; float amp=.6,val=0.;
+  for(int i=0;i<3;i++){ val+=sx_seaOct(uv)*amp; amp*=.3; uv*=2.; }
+  uv=p.xz-1000.-T*.5; amp=.6;
+  for(int i=0;i<3;i++){ val+=sx_seaOct(uv)*amp; amp*=.3; uv*=2.; }
+  return val+3.-p.y;
+}
+vec2 sx_bubble(vec2 uv,float sc,float T){
+  if(uv.y>.2) return vec2(0.);
+  float t=T*.25; vec2 st=uv*sc; vec2 c0=floor(st);
+  float ph=c0.x*128.+t; float mask=smoothstep(.1,.2,-cos(ph));
+  st+=vec2(0.,4.*sin(ph)); vec2 c1=floor(st); st=fract(st);
+  float size=sx_noise(c1)*.07+.01; vec2 pos=vec2(sx_noise(vec2(t,c1.y*64.1))*.8+.1,.5);
+  return length(st-pos)<size?(st+pos)*vec2(.1,.2)*mask:vec2(0.);
+}
+Hit shapeAccum(vec2 p,float i,float t,float px,float kind,float steps,float speed,float sc,float camX,float camY,float fe,float spin,
+               float rad,float twist,float glitch,float planes,float thick,float iter,float form,float fade,float bub,float shafts){
+  kind=floor(kind+.5);
+  float T=t*speed;
+  float I=0., tw=0., ry=0., sp=0., bw=0.;
+  vec2 uv=p+vec2(camX,camY);
+  float jit=sx_hash(p*1013.+fract(t*7.13))-.5;           // per-pixel start dither (hides banding)
+  if(kind<.5){
+    // Mirror "Happy Accident" (CC0): repeated tubes + planes, space twisted by depth with deliberately broken matrices
+    vec3 dir=normalize(vec3(uv,1.-fe*dot(uv,uv)*.5));
+    vec3 vd=normalize(vec3(p,1.));
+    vec3 L=normalize(vec3(.3,.5,1.));
+    float z=jit;
+    for(int k=0;k<120;k++){
+      if(float(k)>=steps) break;
+      vec4 P=vec4(z*dir,.1*T); P.z+=T;
+      vec4 q=P;
+      P.xy*=mat2(cos(2.+q.z*twist+vec4(0,11,33,0)));
+      P.xy=mix(P.xy,P.xy*mat2(cos(q+vec4(0,11,33,0))),glitch);
+      vec3 f=fract(P.xyz/sc)-.5, a=abs(f);
+      float cyl=length(a.xy)-rad, pl=min(a.x,a.y)+1e-3+(1.-planes)*2.;
+      float inner=min(cyl,pl);
+      float d=(abs(inner)+1e-3)*sc;
+      vec3 nn=cyl<pl?vec3(a.xy/max(length(a.xy),1e-4),0.):(a.x<a.y?vec3(1.,0.,0.):vec3(0.,1.,0.));
+      nn*=sign(f+1e-6)*sign(inner);
+      vec3 rf=reflect(vd,nn);
+      float w=1./d;
+      I+=w; tw+=w*(.5*q.z+length(P.xyz-q.xyz)); ry+=w*rf.y;
+      sp+=w*pow(max(dot(rf,L),0.),32.); bw+=w/(.5+2.*dot(q.xy,q.xy));
+      z+=.6*d;
+    }
+    I=max(I,1e-4);
+    Hit h; h.w=-1.; h.m=I/2e4*(77./max(steps,1.)); h.t=tw/I/TAU; h.n=vec3(0.,ry/I,1.); h.g=vec2(sp/I,bw/I);
+    h.cov=1.; h.sd=-1.; h.dc=1.; h.v=0.; return h;
+  }
+  if(kind<1.5){
+    // Transparent lattice (after Shane): thin membranes of a two-level lattice, lit by a point light that travels along
+    vec3 rd=normalize(vec3(uv,(1.-dot(uv,uv)*.5*fe)*.5));
+    vec3 ro=vec3(0.,0.,T*1.5);
+    vec2 a=sin(vec2(1.5707963,0.)+T*spin);
+    mat2 M=mat2(a,-a.y,a.x);
+    rd.xz=M*rd.xz; rd.xy=M*rd.xy;
+    vec3 lp=vec3(0.,1.,4.); lp.xz=M*lp.xz; lp.xy=M*lp.xy; lp+=ro;
+    float tt=(.5+jit)*.35, layers=0.;
+    for(int k=0;k<120;k++){
+      if(float(k)>=steps||layers>31.||I+sp>1.||tt>16.) break;
+      vec3 q=ro+rd*tt;
+      float d=sx_shL(q/sc)*sc;
+      float aD=(thick-abs(d)*31./32.)/thick;
+      if(aD>0.){
+        vec2 e=vec2(.01,0.);
+        vec3 sn=normalize(vec3(d-sx_shL((q-e.xyy)/sc)*sc,d-sx_shL((q-e.yxy)/sc)*sc,d-sx_shL((q-e.yyx)/sc)*sc))*sign(d);
+        vec3 ld=lp-q; float lD=max(length(ld),.001); ld/=lD;
+        float s=pow(max(dot(reflect(-ld,sn),-rd),0.),8.);
+        float l=max(dot(ld,sn),0.);
+        float fr=pow(max(1.-max(0.,dot(-rd,sn)),0.),5.);
+        float att=aD/(1.+lD*.25+lD*lD*.05)*.2;
+        I+=(l+.02+fr*.1)*att; sp+=s*att; ry+=sn.y*att;
+        layers++;
+      }
+      tt+=max(abs(d)*.75,thick*.25);
+    }
+    tt=min(tt,16.); float fg=exp(-.025*tt*tt); I*=fg; sp*=fg;
+    Hit h; h.w=-1.; h.m=I+sp; h.t=clamp(.25+sp/max(I+sp,1e-4)*.8+.2*(I+sp),0.,1.);
+    h.n=vec3(0.,ry/max(I,1e-4),1.); h.g=vec2(sp/max(I+sp,1e-4),1.);
+    h.cov=1.; h.sd=-1.; h.dc=1.; h.v=0.; return h;
+  }
+  if(kind<2.5){
+    // Star Nest (kaliset volumetric, after Pablo Roman Andrioli)
+    vec3 dir=vec3(uv*.8,1.);
+    mat2 r1=sx_rot(T*.05*spin+.5), r2=sx_rot(.8+T*.03*spin);
+    dir.xz=r1*dir.xz; dir.xy=r2*dir.xy;
+    vec3 from=vec3(1.,.5,.5)+vec3(T*.02,T*.01,-2.); from.xz=r1*from.xz; from.xy=r2*from.xy;
+    float s=.1+jit*.02, fd=1.; vec3 v=vec3(0.);
+    float vs=clamp(floor(steps/3.),6.,20.), tile=.85*sc;
+    mat2 rr=sx_rot(T*.01);
+    for(int r=0;r<20;r++){
+      if(float(r)>=vs) break;
+      vec3 q=from+s*dir*.5;
+      q=abs(vec3(tile)-mod(q,vec3(tile*2.)));
+      float pa=0.,a=0.;
+      for(int k=0;k<16;k++){
+        if(float(k)>=iter) break;
+        q=abs(q)/dot(q,q)-form; q.xy*=rr;
+        a+=abs(length(q)-pa); pa=length(q);
+      }
+      float dm=max(0.,.3-a*a*.001);
+      a*=a*a;
+      if(r>6) fd*=1.3-dm;
+      v+=fd;
+      v+=vec3(s,s*s,s*s*s*s)*a*.0015*fd;
+      fd*=fade; s+=.1;
+    }
+    v=mix(vec3(length(v)),v,.85)*.01;
+    float lum=dot(v,vec3(.3,.45,.25));
+    Hit h; h.w=-1.; h.m=lum*1.6; h.t=clamp(v.z/max(v.x,1e-4)*.5,0.,1.);
+    h.n=vec3(0.,.4,1.); h.g=vec2(clamp(lum-.6,0.,1.)*.5,1.);
+    h.cov=1.; h.sd=-1.; h.dc=1.; h.v=0.; return h;
+  }
+  // Sea from below (after greenbird10): heightfield found by bisection, refraction glint, light shafts, bubbles
+  vec2 su=uv*vec2(.9,1.);
+  if(bub>0.) su+=(sx_bubble(su,12.,T)+sx_bubble(su,24.,T))*bub;
+  vec3 ro=vec3(0.,0.,2.), lpos=vec3(8.,3.,-3.);
+  vec3 rd=normalize(vec3(su,-1.));
+  float l=0., r=26., dist=1e6;
+  for(int k=0;k<16;k++){
+    float mid=(r+l)*.5; float mm=sx_sea(ro+rd*mid,T);
+    dist=min(dist,abs(mm));
+    if(mm>0.) l=mid; else r=mid;
+    if(r-l<.002) break;
+  }
+  vec3 hp=ro+rd*l; float ee=.004;
+  vec3 nrm=normalize(vec3(sx_sea(hp+vec3(ee,0.,0.),T),ee,sx_sea(hp+vec3(0.,0.,ee),T)));
+  float dif=dot(nrm,rd)*.5+.5;
+  vec3 rf=normalize(refract(hp-lpos,nrm,.05));
+  float refr=clamp(dot(rf,rd),0.,1.);
+  float lum=.15+.45*dif+.6*pow(dif,12.)+.35*pow(refr,1.5);
+  lum=mix(lum,.12,pow(clamp(dist,0.,1.),.2));
+  // light shafts
+  vec2 st=sx_rot(-.2)*su; float tm=T/16.;
+  float sh=(sx_fbm(vec2(st.x*2.+200.+tm,st.y*.25),5.,.4)+sx_fbm(vec2(st.x*2.+200.-tm,st.y*.25),5.,.4))/1.5;
+  float mask=pow(clamp(1.-abs(su.y-.15),0.,1.)*.49+.5,2.)*(clamp(1.-abs(su.x+.2),0.,1.)*.49+.5);
+  sh=pow(sh*mask,2.)*shafts;
+  Hit h; h.w=-1.; h.m=1.+sh*.6; h.t=clamp(lum+sh*.5,0.,1.);
+  h.n=vec3(0.,nrm.y,1.); h.g=vec2(pow(refr,6.)*.4,1.);
+  h.cov=1.; h.sd=-1.; h.dc=1.; h.v=0.; return h;
+}`,
   field: /* glsl */ `
 // Procedural field: fBm with nested domain warp (Quilez), drifting. Value f in ~0..1.
 float sx_fieldV(vec2 p,float t,float sc,float oct,float gain,float wp,float stg,float sp,float bias,float ba,float seed,float bs){
@@ -987,6 +1178,18 @@ vec4 shadeGlass(Hit h,vec2 wp,vec2 cw,vec3 pa,vec3 pb,vec3 pc,float t,float flow
   vec3 c=k*(body*(1.-F)*(1.-transp)+env*F+vec3(spec)+Lg.rgb*glint);
   return vec4(c,a);
 }`,
+  emit: /* glsl */ `
+vec4 shadeEmit(Hit h,vec2 wp,vec2 cw,vec3 pa,vec3 pb,vec3 pc,float t,float flow,float intensity,float base,float mirror,float spec,float opacity){
+  bool acc=h.w<0.;                                   // accumulated light from Viaje fractal
+  float I=acc?h.m:h.cov*h.m;
+  float bw=acc?h.g.y:1.;
+  float sp=acc?h.g.x:pow(max(dot(h.n,normalize(vec3(.3,.5,1.))),0.),32.);
+  vec3 env=mix(pb,pc,.5+.5*h.n.y);                   // fake environment: lower colour → highlight colour
+  vec3 c=I*intensity*(base*bw*sx_pal(pa,pb,pc,h.t+t*flow)+mirror*env+vec3(sp*spec));
+  vec3 e2=exp(-2.*c); c=(1.-e2)/(1.+e2);             // tanh: the accumulation can reach any brightness
+  float a=clamp(max(c.r,max(c.g,c.b))*1.25,0.,1.)*opacity;
+  return vec4(c*opacity,a);
+}`,
   holo: /* glsl */ `
 vec4 shadeHolo(Hit h,vec2 wp,vec2 cw,vec3 pa,vec3 pb,vec3 pc,float t,float flow,float base,float film,float thick,float bands,float bfreq,float bang,float sparkle,float ssize,float gloss,float opacity){
   vec3 n=h.n; float nz=max(n.z,0.);
@@ -1069,9 +1272,9 @@ export const PERIM_FN: Partial<Record<ShapeType, string>> = {
 
 export const SHAPE_FN: Record<ShapeType, string> = {
   circle: 'shapeCircle', box: 'shapeBox', polygon: 'shapePolygon', superformula: 'shapeSuperformula', hopf: 'shapeHopf', knot: 'shapeKnot',
-  ribbon: 'shapeRibbon', arc: 'shapeArc', orb: 'shapeOrb', blob: 'shapeBlob', particles: 'shapeParticles', field: 'shapeField', volume: 'shapeVolume',
+  ribbon: 'shapeRibbon', arc: 'shapeArc', orb: 'shapeOrb', blob: 'shapeBlob', particles: 'shapeParticles', field: 'shapeField', volume: 'shapeVolume', accum: 'shapeAccum',
 };
 export const SHADE_FN: Record<ShadeType, string> = {
   lit: 'shadeLit',
-  glow: 'shadeGlow', silk: 'shadeSilk', glass: 'shadeGlass', solid: 'shadeSolid', holo: 'shadeHolo',
+  glow: 'shadeGlow', silk: 'shadeSilk', glass: 'shadeGlass', solid: 'shadeSolid', holo: 'shadeHolo', emit: 'shadeEmit',
 };

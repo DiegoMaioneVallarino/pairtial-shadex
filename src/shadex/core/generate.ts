@@ -12,12 +12,13 @@ import { MAX_LIGHTS, clone, type Scene, type Layer, type Light, type Hex, type E
 import { SHAPES, SHADES } from './primitives';
 import { makeLayer, makeLight, makeGroup } from './presets';
 
-export type Archetype = 'orbe' | 'fibras' | 'luz' | 'cosmos' | 'objeto3d' | 'seda' | 'vidrio' | 'volumen' | 'liquido' | 'simbolo' | 'claro';
+export type Archetype = 'orbe' | 'fibras' | 'luz' | 'cosmos' | 'objeto3d' | 'viaje' | 'seda' | 'vidrio' | 'volumen' | 'liquido' | 'simbolo' | 'claro';
 export const ARCHETYPES: { id: Archetype; label: string; hint: string }[] = [
   { id: 'fibras', label: 'Fibras', hint: 'Fibración de Hopf y nudos en 3D' },
   { id: 'orbe', label: 'Orbe', hint: 'Objeto iluminado por focos: resplandor espacial y focos interiores' },
   { id: 'luz', label: 'Luz sobre oscuro', hint: 'Cintas y arcos que emiten luz' },
   { id: 'cosmos', label: 'Cosmos', hint: 'Nebulosas, horizontes y pulsos de ruido fractal' },
+  { id: 'viaje', label: 'Viaje fractal', hint: 'Espejos fractales, membranas de luz, estrellas y mar: luz acumulada en movimiento' },
   { id: 'objeto3d', label: 'Objeto 3D', hint: 'Dados, celosías, giroides y túneles con holofoil, vidrio o seda' },
   { id: 'seda', label: 'Seda', hint: 'Pliegues satinados' },
   { id: 'vidrio', label: 'Vidrio', hint: 'Esferas que refractan' },
@@ -245,6 +246,20 @@ export function generate(seed = newSeed(), archetype?: Archetype): Scene {
     anims[`${main.id}.${arcs ? 'shape.length' : 'shape.amplitude'}`] = arcs ? anim(r, 0.4, 0.8, tempo) : anim(r, 0.12, 0.3, tempo);
   }
 
+  if (kind === 'viaje') {
+    const mode = r.pick([0, 0, 0, 1, 2, 3] as const);
+    const pal = ramp(p, 0, r);
+    layers.push(makeLayer('accum', 'emit', {
+      name: ['Espejo fractal', 'Celosía translúcida', 'Nido de estrellas', 'Mar desde abajo'][mode], palette: pal, warp: still,
+      shape: { kind: mode, steps: mode === 0 ? 64 : 60, speed: r.range(0.6, 1.2) * tempo, scale: r.range(0.85, 1.2),
+        camX: mode === 0 ? r.range(-0.45, -0.2) : 0, camY: mode === 0 ? r.range(-0.3, -0.1) : 0, fisheye: mode === 1 ? r.range(0.5, 1) : 0,
+        spin: r.range(0.2, 0.45) * (r.chance(0.5) ? 1 : -1), radius: r.range(0.13, 0.22), twist: r.range(0.7, 1.3), glitch: r.range(0.75, 1), planes: r.range(0.6, 1),
+        thick: r.range(0.01, 0.016), iter: r.int(12, 14), form: r.range(0.51, 0.55), fade: r.range(0.71, 0.75), bubbles: 1, shafts: r.range(0.8, 1.2) },
+      shade: { flow: r.range(0, 0.05), intensity: r.range(1.05, 1.3), base: mode === 0 ? r.range(0.15, 0.35) : 1, mirror: mode === 0 ? 0.9 : mode === 1 ? 0.25 : 0.05, spec: r.range(0.9, 1.4), opacity: 1 },
+      color: mode === 0 ? { mode: 'cosine', freq: 1, spread: r.range(0.2, 0.4) } : undefined,
+    }));
+  }
+
   if (kind === 'objeto3d') {
     const obj = r.pick([0, 1, 2, 3, 4, 5, 5, 6] as const);
     const tunnel = obj === 6;
@@ -404,7 +419,7 @@ export function generate(seed = newSeed(), archetype?: Archetype): Scene {
     shadex: '0.1', name: `${label} · ${seed}`, speed: 1, aspect, radius: 22,
     background: background(p, r, display), lights: lights.slice(0, MAX_LIGHTS),
     field: { warp: r.chance(0.6) ? +r.range(0.015, 0.04).toFixed(3) : 0, detail: +r.range(0, 0.3).toFixed(2), speed: +r.range(0.6, 1.2).toFixed(2) },
-    groups, layers, anims, finish: { ...finishFor(dark, r), ...(display ? { linear: 0, exposure: 1.2, vignette: 0, tonemap: 0.9 } : {}), ...(kind === 'cosmos' ? { tonemap: 1, tonemapMode: r.pick([1, 2, 3]) } : {}) },
+    groups, layers, anims, finish: { ...finishFor(dark, r), ...(display ? { linear: 0, exposure: 1.2, vignette: 0, tonemap: 0.9 } : {}), ...(kind === 'cosmos' ? { tonemap: 1, tonemapMode: r.pick([1, 2, 3]) } : {}), ...(kind === 'viaje' ? { linear: 0, tonemap: 0.3, vignette: 0.15, grain: 0.06, contrast: 1.02 } : {}) },
     meta: { seed, archetype: kind },
   };
 }

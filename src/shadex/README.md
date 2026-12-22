@@ -175,10 +175,38 @@ el estilo **Objeto 3D**.
 
 En móvil, un volumen 3D cuesta como varias capas 2D: deja `steps` en 56–72 y usa una sola capa 3D por escena.
 
+## Viaje fractal y material Emisión
+
+`accum` (Viaje fractal) no traza un objeto cerrado: acumula luz a lo largo del rayo mientras la cámara viaja.
+Cuatro modos:
+
+- **Espejo fractal (Happy Accident, CC0):**
+  - Tubos y planos repetidos.
+  - El espacio se retuerce con la profundidad mediante las dos matrices "rotas" del original. `twist` controla la primera y `glitch` mezcla la segunda.
+  - Reflejo de espejo falso, brillo especular y acumulación `color/d`, comprimida con tanh.
+  - Normal analítica: una evaluación por paso en lugar de siete. Por defecto, 64 pasos (el original usa 77).
+- **Celosía translúcida** (según Shane): membranas finas de una celosía de dos niveles, iluminadas por una luz
+  puntual que viaja con la cámara, con ojo de pez.
+- **Nido de estrellas** (kaliset volumétrico, según Pablo Roman Andrioli): iteraciones, forma fractal y
+  desvanecimiento con la distancia.
+- **Mar desde abajo** (según greenbird10): oleaje como campo de alturas encontrado por bisección, destello de
+  refracción, rayos de luz y burbujas que distorsionan la vista.
+
+Todos los modos dibujan una muestra de ruido por píxel en el punto de partida, para que no aparezcan bandas.
+`camX`/`camY` descentran la cámara: el original del espejo usa (−0.36, −0.2).
+
+**Emisión** (`emit`) es el material que sabe leer luz acumulada:
+- Mezcla el color de la paleta (`base`) y un entorno falso que va del color medio al de luz (`mirror`).
+- Añade el brillo especular (`spec`) y comprime con tanh.
+- En otras formas emite su color sin más.
+
+Plantillas: **Espejo fractal**, **Celosía translúcida**, **Nido de estrellas** y **Mar desde abajo**. El generador
+tiene el estilo **Viaje fractal**. En móvil, cada modo cuesta como un volumen 3D: usa uno por escena y 48–64 pasos.
+
 ## Generar y explorar
 
 `generate(seed?, archetype?)` crea una escena aleatoria pero coherente a partir de un **arquetipo**
-(`orbe`, `fibras`, `luz`, `cosmos`, `objeto3d`, `seda`, `vidrio`, `volumen`, `liquido`, `simbolo`, `claro`) y reglas fijas:
+(`orbe`, `fibras`, `luz`, `cosmos`, `viaje`, `objeto3d`, `seda`, `vidrio`, `volumen`, `liquido`, `simbolo`, `claro`) y reglas fijas:
 
 - color: un tono base de familias agradables + una armonía (análoga, complementaria dividida, triádica, monocroma); el fondo siempre teñido por la paleta
 - composición: el elemento principal en un tercio; luces y elementos secundarios lo equilibran
