@@ -4,6 +4,7 @@
  *  - a GLSL function whose float arguments follow the schema order exactly
  * The compiler never needs to know what a primitive does, only its schema.
  */
+import { ESCENA_PARAMS, ESCENA_HELPERS } from './escena';
 import type { ShapeType, ShadeType } from './ir';
 
 export interface ParamDef {
@@ -175,6 +176,11 @@ export const SHAPES: Record<ShapeType, PrimitiveDef & { instanced: boolean; maxI
       p('steps', 'Calidad (pasos)', 24, 120, 64, 1, { int: true, safe: [56, 72], group: 'Trazado' }),
     ],
   },
+  escena: {
+    label: 'Escena programable', hint: 'Una escena entera trazada por el shader, armada con módulos (cámara, trazado, superficie, luz, atmósfera) y con un programa de operadores del motor como geometría: túneles, fractales, espirales, bandas sobre curvas… Úsala con el material Color propio',
+    instanced: false,
+    params: ESCENA_PARAMS,
+  },
   forma: {
     label: 'Forma procedural', hint: 'Un programa de operadores del motor (primitivas, torsiones, pliegues, repeticiones, ruidos y combinaciones) trazado en 3D, cortado en 2D o como halo. La varita inventa programas nuevos',
     instanced: false,
@@ -288,6 +294,13 @@ export const SHAPES: Record<ShapeType, PrimitiveDef & { instanced: boolean; maxI
 const flow = p('flow', 'Flujo de color', 0, 1, 0.08, 0.01, { safe: [0, 0.2] });
 
 export const SHADES: Record<ShadeType, PrimitiveDef> = {
+  propio: {
+    label: 'Color propio', hint: 'La capa pinta su propio color (las Escenas programables calculan su luz, su entorno y su atmósfera): aquí solo se ajusta la exposición',
+    params: [
+      p('exposure', 'Exposición', 0, 4, 1, 0.01, { safe: [0.8, 1.3] }),
+      p('opacity', 'Opacidad', 0, 1, 1, 0.01, { safe: [1, 1] }),
+    ],
+  },
   lit: {
     label: 'Luz espacial', hint: 'La forma lee las luces de la escena: el borde se enciende donde llega la luz y su resplandor se esparce dentro y fuera como en una superficie real',
     params: [
@@ -908,6 +921,7 @@ Hit shapeVolume(vec2 p,float i,float t,float px,float kind,float sz,float rd,flo
   if(glow>0.){ float gv=clamp(acc*glow,0.,1.); h.cov=max(h.cov,gv); if(!hit) h.t=tun?fract(tAt*.05/sz):.5; }
   return h;
 }`,
+  escena: ESCENA_HELPERS,   // per program: see core/escena.ts
   forma: '',   // per program: see formaGLSL (reuses the Volumen 3D helpers)
   accum: /* glsl */ `
 // ---- Viaje fractal: light accumulated along the ray (no single surface). The Hit is flagged with w<0:
@@ -1439,6 +1453,10 @@ Hit shapeParticles(vec2 p,float i,float t,float px,float density,float size,floa
 };
 
 export const GLSL_SHADES: Record<ShadeType, string> = {
+  propio: /* glsl */ `
+vec4 shadePropio(Hit h,vec2 wp,vec2 cw,vec3 pa,vec3 pb,vec3 pc,float t,float exposure,float opacity){
+  return vec4(h.n*exposure,h.cov)*opacity;
+}`,
   /*
    * Spatial-light material. Nothing here is 3D: the outline (sd, g) is enough.
    *  - edge, inner and outer glows read the light field AT THE CONTOUR POINT nearest to the pixel,
@@ -1671,11 +1689,11 @@ export const PERIM_FN: Partial<Record<ShapeType, string>> = {
 
 export const SHAPE_FN: Record<ShapeType, string> = {
   circle: 'shapeCircle', box: 'shapeBox', polygon: 'shapePolygon', superformula: 'shapeSuperformula', hopf: 'shapeHopf', knot: 'shapeKnot',
-  ribbon: 'shapeRibbon', arc: 'shapeArc', orb: 'shapeOrb', blob: 'shapeBlob', particles: 'shapeParticles', field: 'shapeField', volume: 'shapeVolume', forma: 'shapeForma', accum: 'shapeAccum', weave: 'shapeWeave',
+  ribbon: 'shapeRibbon', arc: 'shapeArc', orb: 'shapeOrb', blob: 'shapeBlob', particles: 'shapeParticles', field: 'shapeField', volume: 'shapeVolume', forma: 'shapeForma', escena: 'shapeEscena', accum: 'shapeAccum', weave: 'shapeWeave',
 };
 export const SHADE_FN: Record<ShadeType, string> = {
   lit: 'shadeLit',
-  glow: 'shadeGlow', silk: 'shadeSilk', glass: 'shadeGlass', solid: 'shadeSolid', holo: 'shadeHolo', emit: 'shadeEmit',
+  glow: 'shadeGlow', silk: 'shadeSilk', glass: 'shadeGlass', solid: 'shadeSolid', holo: 'shadeHolo', emit: 'shadeEmit', propio: 'shadePropio',
 };
 
 /**

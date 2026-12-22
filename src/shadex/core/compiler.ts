@@ -11,6 +11,7 @@
  */
 import { INFL_CURVES, MAX_INSTANCES, MAX_LIGHTS, MAX_REPEAT, MAX_SHEETS, MAX_INFLUENCES, EASES, type Scene, type Layer, type Influence, type Anim, type Ease } from './ir';
 import { SHAPES, SHADES, GLSL_COMMON, GLSL_SHAPES, GLSL_SHADES, GLSL_PERIM, PERIM_FN, SHAPE_FN, SHADE_FN, formaGLSL } from './primitives';
+import { parseEscena, escenaFunction, escenaKey, DEFAULT_ESCENA_TEXT } from './escena';
 import { parseProgram, programGLSL, measureProgram, programHash, DEFAULT_PROGRAM, DEFAULT_PROGRAM_TEXT, type ProgNode } from '../engine/program';
 
 /* procedural forms: one GLSL function per program, measured once and cached */
@@ -29,7 +30,10 @@ export function formaFunction(text: string): { name: string; code: string } {
   formaCache.set(text, c);
   return c;
 }
-const shapeFn = (type: Layer['shape']['type'], owner: Layer) => (type === 'forma' ? formaFunction(formaText(owner)).name : SHAPE_FN[type]);
+const escenaText = (l: Layer) => (parseEscena(l.shape.program) ? l.shape.program! : DEFAULT_ESCENA_TEXT);
+const escenaOf = (l: Layer) => escenaFunction(escenaText(l), l.shape.params);
+const shapeFn = (type: Layer['shape']['type'], owner: Layer) =>
+  type === 'forma' ? formaFunction(formaText(owner)).name : type === 'escena' ? (owner.shape.type === 'escena' ? escenaOf(owner).name : SHAPE_FN.circle) : SHAPE_FN[type];
 
 export type Vec3 = [number, number, number];
 /**
@@ -102,7 +106,7 @@ export const animValue = (a: Anim, t: number) =>
 const stacked = (l: Layer) => !!l.stack && (l.stack.count > 1 || l.stack.irid > 0);
 const chromatic = (l: Layer) => (l.chroma?.amount ?? 0) > 0;
 const infls = (l: Layer) => (l.influences ?? []).slice(0, MAX_INFLUENCES);
-const formaKey = (l: Layer) => (l.shape.type === 'forma' || l.morph?.to === 'forma' ? '~' + programHash(formaText(l)) : '');
+const formaKey = (l: Layer) => (l.shape.type === 'forma' || l.morph?.to === 'forma' ? '~' + programHash(formaText(l)) : '') + (l.shape.type === 'escena' ? '~' + escenaKey(escenaText(l), l.shape.params) : '');
 const inflKey = (l: Layer) => infls(l).map(i => `${i.source[0]}${i.source === 'layer' ? '@' + (i.from ?? '') : ''}${i.channel[0]}${i.target[0]}${i.curve && i.curve !== 'lineal' ? '~' + i.curve : ''}${i.target === 'param' ? ':' + (i.param ?? '') : ''}`).join(',');
 
 /** Anything that changes the shape of the program. Values are not part of it. */
@@ -259,7 +263,7 @@ ${callEach(lightIdx, 'acc+=vec3(pos*I,I);')}
       return k < 0 ? base : `(${base}+sx_IV${k}*${num(d.max - d.min)})`;
     });
     const tx = T('x'), ty = T('y'), rot = T('rotation'), scl = T('scale'), blur = T('blur');
-    const morphTo = layer.morph?.to ?? null;
+    const morphTo = layer.shape.type === 'escena' || layer.morph?.to === 'escena' ? null : (layer.morph?.to ?? null);
     const morphArgs = morphTo ? SHAPES[morphTo].params.map(d => f(u(`g_${d.key}`), s => L(s).morph.params[d.key] ?? d.default, `${id}.morph.${d.key}`)) : [];
     const morphAmt = morphTo ? f(u('mamt'), s => L(s).morph.amount, `${id}.morph.amount`) : '0.';
     const fuseK = f(u('fk'), s => L(s).fusion.smooth, `${id}.fusion.smooth`);
@@ -272,7 +276,8 @@ ${callEach(lightIdx, 'acc+=vec3(pos*I,I);')}
   float lpx=(px+${blur})/S;
   p=sx_deform(p,t,${D('twist')},${D('twistRadius')},${D('bend')},${D('wave')},${D('waveFreq')},${D('waveSpeed')},${D('pinch')},${D('polar')},${D('polarScale')},${D('lens')});
   p=sx_warp(p,${W('amount')},${W('scale')},${W('speed')},t);`;
-    const raw = (i: string, at: string) => `${shapeFn(layer.shape.type, layer)}(${at},${i},t,lpx${shapeArgs.length ? ',' + shapeArgs.join(',') : ''})`;
+    const palArgs = layer.shape.type === 'escena' ? ',' + [0, 1, 2].map(k => c(`u_l${idx}_pal${k}`, s => s.layers[idx].shade.palette[k])).join(',') : '';
+    const raw = (i: string, at: string) => `${shapeFn(layer.shape.type, layer)}(${at},${i},t,lpx${shapeArgs.length ? ',' + shapeArgs.join(',') : ''}${palArgs})`;
     const shapeCall = (i: string, at = 'p') => morphTo
       ? `sx_morph(${raw(i, at)},${shapeFn(morphTo, layer)}(${at},${i},t,lpx${morphArgs.length ? ',' + morphArgs.join(',') : ''}),${morphAmt},lpx)`
       : raw(i, at);
@@ -574,6 +579,7 @@ ${background}
 ${lights}
 ${[...shapeTypes].map(t => GLSL_SHAPES[t]).join('\n')}
 ${[...new Set(visible.flatMap(l => (l.shape.type === 'forma' || l.morph?.to === 'forma' ? [formaText(l)] : [])))].map(x => formaFunction(x).code).join('\n')}
+${[...new Map(visible.filter(l => l.shape.type === 'escena').map(l => [escenaOf(l).name, escenaOf(l).code])).values()].join('\n')}
 ${[...shapeTypes].map(t => GLSL_PERIM[t] ?? '').join('\n')}
 ${[...new Set(scene.layers.filter(l => l.visible).map(l => GLSL_SHADES[l.shade.type]))].join('\n')}
 ${hitFns.join('\n')}

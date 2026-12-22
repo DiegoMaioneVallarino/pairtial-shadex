@@ -52,6 +52,8 @@ export const sin = (x: Arg) => un('sin', x);
 export const cos = (x: Arg) => un('cos', x);
 export const sqrt = (x: Arg) => un('sqrt', x);
 export const exp = (x: Arg) => un('exp', x);
+export const log = (x: Arg) => un('log', x);
+export const acos = (x: Arg) => un('acos', x);
 export const sign = (x: Arg) => un('sign', x);
 export const min = (x: Arg, y: Arg) => bin('min', x, y);
 export const max = (x: Arg, y: Arg) => bin('max', x, y);
@@ -186,6 +188,8 @@ export function toJSSource(root: E): string {
       case 'cos': return each(e, i => `Math.cos(${pick(A[0], i)})`);
       case 'sqrt': return each(e, i => `Math.sqrt(${pick(A[0], i)})`);
       case 'exp': return each(e, i => `Math.exp(${pick(A[0], i)})`);
+      case 'log': return each(e, i => `Math.log(${pick(A[0], i)})`);
+      case 'acos': return each(e, i => `Math.acos(${pick(A[0], i)})`);
       case 'sign': return each(e, i => `Math.sign(${pick(A[0], i)})`);
       case 'min': return each(e, i => `Math.min(${pick(A[0], i)},${pick(A[1], i)})`);
       case 'max': return each(e, i => `Math.max(${pick(A[0], i)},${pick(A[1], i)})`);

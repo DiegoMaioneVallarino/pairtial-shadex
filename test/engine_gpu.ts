@@ -7,6 +7,8 @@ import { viajeGeo, VIAJE_GEO_INDEX, VIAJE_GEOS, VIAJE_GEO_REHASHED } from '../sr
 import { P, TIME, toGLSL, toJS, toJSVec, usesTime, dot, vec3, glslGridIds, type E } from '../src/shadex/engine/expr';
 import { getGrid } from '../src/shadex/engine/gridstore';
 import { buildField, randomProgram } from '../src/shadex/engine/program';
+import { auxOf } from '../src/shadex/engine/aux';
+import { swz } from '../src/shadex/engine/expr';
 
 const R = 64;
 const gl = document.createElement('canvas').getContext('webgl2')!;
@@ -98,6 +100,31 @@ function compare(name: string, prelude: string, call: string, cpu: (x: number, y
   for (const op of ['sdf.capsula', 'sdf.cono', 'sdf.prismaHex', 'sdf.eslabon', 'sdf.cruz', 'sdf.superelipsoide']) scalar(`forma ${op}`, buildField({ op }).at(P), 1.6);
   for (const op of ['dom.doblar', 'dom.polar', 'dom.girar', 'dom.ondular', 'dom.flotar', 'def.capas']) scalar(`forma ${op}`, buildField({ op, k: [{ op: 'sdf.toro', p: { mayor: 0.7, menor: 0.2 } }] }).at(P), 1.6);
   scalar('forma comb.pulso', buildField({ op: 'comb.pulso', k: [{ op: 'sdf.cruz' }, { op: 'sdf.esfera', p: { radio: 0.8 } }] }).at(P), 1.6);
+  // scene operators (Escena programable): tunnels, paths, folded space, fractals and 2D bands with their side channels
+  const tube = { op: 'sdf.tubo', p: { radio: 1 } };
+  const sceneCases: [string, any, number][] = [
+    ['tubo redondo', tube, 2], ['tubo hexagonal con giro', { op: 'sdf.tubo', p: { radio: 1, lados: 6, giroLados: 0.4 } }, 2],
+    ['tubo por camino de puntos', { op: 'dom.camino', k: [tube, { op: 'camino.puntos', p: { semilla: 3 } }] }, 4],
+    ['tubo por camino senoidal', { op: 'dom.camino', k: [tube, { op: 'camino.seno', p: { deriva: 0.5, a2: 0.4 } }] }, 4],
+    ['rotar sobre un eje (sesgo)', { op: 'dom.rotarEje', p: { ex: 2, ey: 40, ez: -7, angulo: -2.6, oscila: 0.1, sesgo: 0.3 }, k: [{ op: 'sdf.caja' }] }, 1.5],
+    ['turbulencia', { op: 'dom.turbulencia', k: [{ op: 'sdf.toro' }] }, 1.5],
+    ['espiral log de inversión', { op: 'dom.espiralLog', p: { porRadio: true }, k: [{ op: 'sdf.inversion', p: { iteraciones: 5 } }] }, 1.5],
+    ['inversión', { op: 'sdf.inversion', p: { iteraciones: 6 } }, 1.5],
+    ['kifs (6 iteraciones)', { op: 'sdf.kifs', p: { iteraciones: 6 } }, 4],
+    ['banda en parábola', { op: 'sdf2.parabola' }, 0.8], ['banda en onda', { op: 'sdf2.onda' }, 0.8], ['banda en anillo (arco)', { op: 'sdf2.anillo', p: { arco: 0.6 } }, 0.8],
+  ];
+  sceneCases.push(
+    ['poliedro (tipo 3)', { op: 'sdf.poliedro', p: { tipo: 3 } }, 2.5], ['poliedro (tipo 5, sin aristas)', { op: 'sdf.poliedro', p: { tipo: 5, u: 0, v: 1, w: 1, aristas: 'no' } }, 2.5],
+    ['cúpula geodésica', { op: 'sdf.geodesica', p: { subdivAmp: 0 } }, 2.4],
+    ['mutación senoidal', { op: 'dom.cosenoidal', k: [{ op: 'sdf.esfera', p: { radio: 1.025 } }] }, 6],
+    ['truchet 3D', { op: 'sdf.truchet3d' }, 3], ['anillos periódicos', { op: 'sdf.anillos' }, 6],
+  );
+  for (const [label, prog, ext] of sceneCases) {
+    const root = buildField(prog).at(P);
+    scalar(`escena ${label}`, root, ext);
+    for (const ch of ['trap', 'u', 'v', 'plane', 'edge', 'corner', 'face'] as const) { const a = auxOf(root, ch); if (a) scalar(`escena ${label} · canal ${ch}`, a, ext); }
+  }
+  { const pv = (buildField({ op: 'camino.puntos', p: { semilla: 9 } }) as any).at(P); scalar('escena camino por puntos (x)', swz(pv, 'x'), 6); }
   let sd = 7; const rand = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
   for (let i = 0; i < 6; i++) { const g = randomProgram(rand); const f = buildField(g.program); scalar(`forma programa ${i} (${g.info.cost} car.)`, f.at(P), Math.max(1, g.info.radius)); }
   return res;

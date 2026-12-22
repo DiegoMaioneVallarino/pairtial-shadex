@@ -6,8 +6,8 @@
 
 export type Hex = string; // "#rrggbb"
 
-export type ShapeType = 'circle' | 'box' | 'polygon' | 'superformula' | 'ribbon' | 'arc' | 'orb' | 'blob' | 'particles' | 'hopf' | 'knot' | 'field' | 'volume' | 'accum' | 'weave' | 'forma';
-export type ShadeType = 'lit' | 'glow' | 'silk' | 'glass' | 'solid' | 'holo' | 'emit';
+export type ShapeType = 'circle' | 'box' | 'polygon' | 'superformula' | 'ribbon' | 'arc' | 'orb' | 'blob' | 'particles' | 'hopf' | 'knot' | 'field' | 'volume' | 'accum' | 'weave' | 'forma' | 'escena';
+export type ShadeType = 'lit' | 'glow' | 'silk' | 'glass' | 'solid' | 'holo' | 'emit' | 'propio';
 export type BlendMode = 'normal' | 'add' | 'screen' | 'multiply';
 
 export interface Transform {
@@ -151,7 +151,7 @@ export interface Layer {
   id: string;
   name: string;
   visible: boolean;
-  /** program: procedural form (JSON tree of engine field operators), only for type 'forma' */
+  /** program: procedural form (JSON tree of engine field operators) for 'forma'; for 'escena' a JSON { forma, camino? } */
   shape: { type: ShapeType; params: Record<string, number>; program?: string };
   shade: { type: ShadeType; params: Record<string, number>; palette: [Hex, Hex, Hex] };
   warp: Warp;

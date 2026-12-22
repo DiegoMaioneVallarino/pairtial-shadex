@@ -35,6 +35,10 @@ export function traits(s: Scene): string[] {
     if (l.shape.type === 'accum') { t.add(`read:${Math.round(p.reading ?? 0)}`); t.add(`geo:${Math.round(p.geoA ?? 0)}`); if ((p.path ?? 0) > 0) t.add(`path:${Math.round(p.path)}`); }
     if (l.shape.type === 'weave') t.add(`motif:${Math.round(p.motif ?? 0)}`);
     if (l.shape.type === 'volume') t.add(`vol:${Math.round(p.kind ?? 0)}`);
+    if (l.shape.type === 'escena') {
+      for (const k of ['camara', 'trazado', 'coords', 'patron', 'colorPor', 'entorno', 'suelo']) t.add(`escena:${k}:${Math.round(p[k] ?? 0)}`);
+      for (const m of (l.shape.program ?? '').matchAll(/"op":"([a-z0-9]+\.[a-zA-Z0-9]+)"/g)) t.add(`op:${m[1]}`);
+    }
     if (l.shape.type === 'forma') {
       t.add(`forma:read:${Math.round(p.reading ?? 0)}`); t.add(`forma:tint:${Math.round(p.tint ?? 0)}`);
       for (const m of (l.shape.program ?? '').matchAll(/"op":"((?:dom|def|comb)\.[a-z]+)"/g)) t.add(`op:${m[1]}`);

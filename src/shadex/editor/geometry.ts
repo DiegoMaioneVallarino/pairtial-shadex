@@ -4,7 +4,8 @@
  * node parameters are edited directly; every change recooks only what depends on it, cancelling the
  * previous cook. The result is shown in an orbit viewer and exported as .glb, .obj or the graph itself.
  */
-import { programToGraph, parseProgram, DEFAULT_PROGRAM } from '../engine/program';
+import { programToGraph, parseProgram, graphToProgram, DEFAULT_PROGRAM, type ProgNode } from '../engine/program';
+import { parseEscena, DEFAULT_ESCENA } from '../core/escena';
 import * as en from '../engine';
 import type { Scene } from '../core/ir';
 import { MeshViewer } from './meshview';
@@ -28,7 +29,12 @@ const slug = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCa
 const fmt = (n: number) => n.toLocaleString('es');
 
 export interface GeoLabState { source: string; doc: en.GraphDoc | null; inspect?: string | null }
-export interface GeoLabOptions { scene: Scene; toast: (m: string) => void; cooker: en.Cooker; state: GeoLabState; /** source to load first ("forma:<layer id>"…) */ open?: string }
+export interface GeoLabOptions {
+  scene: Scene; toast: (m: string) => void; cooker: en.Cooker; state: GeoLabState;
+  /** source to load first ("forma:<layer id>", "escena:<layer id>"…) */ open?: string;
+  /** writes a node's subtree back into a layer of the scene as its program */
+  onProgram?: (layerId: string, prog: ProgNode) => void;
+}
 
 export function buildGeometryLab(o: GeoLabOptions): { el: HTMLElement; dispose(): void } {
   const st = o.state;
@@ -70,15 +76,28 @@ export function buildGeometryLab(o: GeoLabOptions): { el: HTMLElement; dispose()
   // sources: templates, the journey layers of the open scene, or an imported document
   const journey = o.scene.layers.filter(l => en.graphFromViajeLayer(l));
   const forms = o.scene.layers.filter(l => l.shape.type === 'forma');
+  const scenes = o.scene.layers.filter(l => l.shape.type === 'escena');
+  /** "use in the layer": the layer this graph came from (or the first procedural layer) gets this node as its program */
+  const useBtn = (nodeId: string, out: string) => {
+    if (!o.onProgram || (out !== 'sdf' && out !== 'field')) return null;
+    const fromKey = /^(forma|escena):/.exec(st.source) ? st.source.split(':')[1] : null;
+    const target = o.scene.layers.find(l => l.id === fromKey) ?? o.scene.layers.find(l => l.shape.type === 'escena' || l.shape.type === 'forma');
+    if (!target) return null;
+    return h('button', { class: 'sx-chip', title: `Convierte este nodo (y todo lo que lo alimenta) en el programa de la capa «${target.name}»`, onclick: () => {
+      try { o.onProgram!(target.id, graphToProgram(st.doc!, nodeId)); o.toast(`«${target.name}» usa ahora este programa`); } catch (err) { o.toast((err as Error).message); }
+    } }, `Usar en «${target.name}»`);
+  };
+  const sceneDoc = (l: Scene['layers'][number]) => programToGraph((parseEscena(l.shape.program) ?? DEFAULT_ESCENA).forma, `${l.name} · geometría`, l.shade.palette, 96);
   const formDoc = (l: Scene['layers'][number]) => programToGraph(parseProgram(l.shape.program) ?? DEFAULT_PROGRAM, `${l.name} · malla`, l.shade.palette);
   const src = h('select', { class: 'sx-select', 'aria-label': 'Origen' },
     h('optgroup', { label: 'Plantillas' }, ...Object.entries(en.TEMPLATES).map(([k, t]) => h('option', { value: `tpl:${k}`, title: t.hint }, t.label))),
-    journey.length || forms.length ? h('optgroup', { label: 'Desde mi escena' }, ...journey.map(l => h('option', { value: `viaje:${l.id}` }, `${l.name} (Viaje fractal)`)), ...forms.map(l => h('option', { value: `forma:${l.id}` }, `${l.name} (Forma procedural)`))) : null,
+    journey.length || forms.length || scenes.length ? h('optgroup', { label: 'Desde mi escena' }, ...journey.map(l => h('option', { value: `viaje:${l.id}` }, `${l.name} (Viaje fractal)`)), ...forms.map(l => h('option', { value: `forma:${l.id}` }, `${l.name} (Forma procedural)`)), ...scenes.map(l => h('option', { value: `escena:${l.id}` }, `${l.name} (Escena programable)`))) : null,
     h('option', { value: 'importado', disabled: true }, 'Grafo o modelo importado'), h('option', { value: 'editado', disabled: true }, 'Grafo editado')) as HTMLSelectElement;
   const load = (key: string) => {
     if (key.startsWith('tpl:')) st.doc = en.template(key.slice(4));
     else if (key.startsWith('viaje:')) { const l = o.scene.layers.find(x => x.id === key.slice(6)); st.doc = l ? en.graphFromViajeLayer(l) : null; }
     else if (key.startsWith('forma:')) { const l = o.scene.layers.find(x => x.id === key.slice(6)); st.doc = l ? formDoc(l) : null; }
+    else if (key.startsWith('escena:')) { const l = o.scene.layers.find(x => x.id === key.slice(7)); st.doc = l ? sceneDoc(l) : null; }
     st.source = key; src.value = key; st.inspect = null; viewer.reframe = true; renderNodes(); schedule(0);
   };
   src.addEventListener('change', () => load(src.value));
@@ -145,7 +164,7 @@ export function buildGeometryLab(o: GeoLabOptions): { el: HTMLElement; dispose()
         h('summary', { title: en.contractText(op) }, h('span', { class: `sx-geo__fam sx-geo__fam--${op.family}` }, en.FAMILY_LABEL[op.family]), h('strong', {}, op.label), h('span', { class: 'sx-dim' }, ` ${node.id}${ins ? ' ← ' + ins : ''}`),
           h('button', { class: 'sx-geo__see' + (inspected() === node.id ? ' is-on' : ''), title: 'Ver el resultado de este nodo', 'aria-label': `Ver ${node.id}`,
             onclick: (e: Event) => { e.preventDefault(); e.stopPropagation(); st.inspect = node.id === st.doc!.output ? null : node.id; renderNodes(); schedule(0); } }, 'Ver'), remove),
-        ...wires, ...ctrls, h('div', { class: 'sx-geo__nodefoot' }, addSel,
+        ...wires, ...ctrls, h('div', { class: 'sx-geo__nodefoot' }, addSel, useBtn(node.id, op.output),
           node.id !== st.doc.output ? h('button', { class: 'sx-chip', title: 'Que este nodo sea el resultado del grafo', onclick: () => { const d = structuredClone(st.doc!) as en.GraphDoc; d.output = node.id; st.inspect = null; commit(d); } }, 'Hacer salida') : h('span', { class: 'sx-geo__out' }, 'salida'))));
     }
     // a node with no inputs (primitive, curve, field), unconnected: wire it from another node's inputs
@@ -273,6 +292,6 @@ export function buildGeometryLab(o: GeoLabOptions): { el: HTMLElement; dispose()
   const el = h('div', { class: 'sx-geo' }, side, h('div', { class: 'sx-geo__main' }, stage, stats, warn));
   if (viewer.error) stats.textContent = viewer.error;
   if (o.open) load(o.open);
-  else if (st.doc) { src.value = st.source; renderNodes(); schedule(0); } else load(journey.length ? `viaje:${journey[0].id}` : forms.length ? `forma:${forms[0].id}` : 'tpl:giroide');
+  else if (st.doc) { src.value = st.source; renderNodes(); schedule(0); } else load(journey.length ? `viaje:${journey[0].id}` : forms.length ? `forma:${forms[0].id}` : scenes.length ? `escena:${scenes[0].id}` : 'tpl:giroide');
   return { el, dispose: () => { alive = false; ctrl?.abort(); clearTimeout(timer); clearTimeout(rangeTimer); viewer.dispose(); fview?.dispose(); } };
 }

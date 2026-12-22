@@ -19,6 +19,8 @@ import { VIAJE_GEOS } from './ops/fields';
 import './ops/fields';
 import './ops/noise';
 import './ops/shapes';
+import './ops/escena';
+import './ops/escena2';
 
 export interface ProgNode { op: string; p?: ParamValues; k?: ProgNode[] }
 
@@ -50,7 +52,7 @@ export function buildField(n: ProgNode): FieldValue {
     else if (!inp.optional) throw new Error(`programa: a ${n.op} le falta la entrada ${inp.key}`);
   }
   const v = op.cook({ seed: 'forma' }, inputs, resolveParams(op, n.p ?? {}));
-  if (v instanceof Promise || !v || (v as FieldValue).kind !== 'field') throw new Error(`programa: ${n.op} no da un campo`);
+  if (v instanceof Promise || !v || ((v as FieldValue).kind !== 'field' && (v as Value).kind !== 'vfield')) throw new Error(`programa: ${n.op} no da un campo`);
   return v as FieldValue;
 }
 export const countNodes = (n: ProgNode): number => 1 + (n.k ?? []).reduce((s, c) => s + countNodes(c), 0);
@@ -364,6 +366,38 @@ export function mutateProgram(n: ProgNode, rand: () => number, amount = 0.25): P
   }
   const info = measureProgram(out, 16000);
   return info && info.fill >= 0.01 ? out : n;
+}
+
+/** the subtree feeding `nodeId` in a lab graph, as a program (inputs in the operator's order) */
+export function graphToProgram(doc: GraphDoc, nodeId: string): ProgNode {
+  const byId = new Map(doc.nodes.map(n => [n.id, n]));
+  const walk = (id: string, depth: number): ProgNode => {
+    const g = byId.get(id);
+    if (!g || depth > 64) throw new Error(`programa: falta el nodo ${id}`);
+    const op = getOp(g.op);
+    if (!op) throw new Error(`programa: operador desconocido ${g.op}`);
+    const k: ProgNode[] = [];
+    for (const inp of op.inputs) {
+      const l = g.inputs?.[inp.key];
+      for (const x of l === undefined ? [] : Array.isArray(l) ? l : [l]) k.push(walk(x.node, depth + 1));
+    }
+    const p = { ...(g.params ?? {}) } as ParamValues;
+    return k.length ? { op: g.op, p, k } : { op: g.op, p };
+  };
+  return walk(nodeId, 0);
+}
+
+/** numbers nudged by up to ±amount, nothing measured or regrown (for unbounded scene programs) */
+export function nudgeProgram(n: ProgNode, rand: () => number, amount = 0.15): ProgNode {
+  const op = getOp(n.op);
+  const p: ParamValues = { ...(n.p ?? {}) };
+  for (const d of op?.params ?? []) {
+    const v = p[d.key];
+    if (d.type !== 'number' || typeof v !== 'number' || rand() > 0.6 || d.step === 1) continue;
+    const lo = d.min ?? -1e9, hi = d.max ?? 1e9;
+    p[d.key] = r3(Math.min(hi, Math.max(lo, v * (1 + (rand() * 2 - 1) * amount))));
+  }
+  return { ...n, p, ...(n.k ? { k: n.k.map(c => nudgeProgram(c, rand, amount)) } : {}) };
 }
 
 /** a short human description of a program ("Torcer · Unión de Toro y Cápsula…") */

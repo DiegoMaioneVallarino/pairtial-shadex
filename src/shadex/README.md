@@ -407,7 +407,7 @@ la semilla, en lugar de un comparador aleatorio que cada motor JavaScript resuel
 ## Generar y explorar
 
 `generate(seed?, archetype?)` crea una escena aleatoria pero coherente a partir de un **arquetipo**
-(`forma`, `crisol`, `orbe`, `fibras`, `luz`, `cosmos`, `viaje`, `tejido`, `objeto3d`, `seda`, `vidrio`, `volumen`, `liquido`, `simbolo`, `claro`) y reglas fijas:
+(`escena`, `forma`, `crisol`, `orbe`, `fibras`, `luz`, `cosmos`, `viaje`, `tejido`, `objeto3d`, `seda`, `vidrio`, `volumen`, `liquido`, `simbolo`, `claro`) y reglas fijas:
 
 - color: un tono base de familias agradables + una armonía (análoga, complementaria dividida, triádica, monocroma); el fondo siempre teñido por la paleta
 - composición: el elemento principal en un tercio; luces y elementos secundarios lo equilibran
@@ -646,6 +646,122 @@ Ahora son 99 operadores y 27 plantillas. Las nuevas son **Pieza mecanizada**, **
 
 Plantillas: **Giroide en esfera**, **Celosía del Viaje**, **Esponja de Menger**, **Columna retorcida**,
 **Escultura de ruido**, **Octaedros plegados** y **Bloque del Flythrough**.
+
+## Escena programable: herramientas para shaders de escena completa
+
+Esta forma de capa (`shape.type = 'escena'`) es una escena entera trazada por el shader. Se arma con módulos y con
+un programa de operadores del motor.
+
+El programa vive en `shape.program` como JSON: `{ forma, camino? }`.
+- Los módulos son selectores estructurales: eligen qué GLSL se genera.
+- Cada número es un parámetro vivo y se puede animar.
+- La capa pinta su propio color con el material **Color propio**.
+
+El generador está en `core/escena.ts`.
+
+**Módulos**
+- **Cámara**:
+  - órbita;
+  - vuelo por un camino, con tirones, alabeo, cabeceo y proyección oblicua (cizalla, como en los túneles por spline);
+  - fija, en perspectiva u ortográfica.
+- **Trazado**:
+  - **Sólido**: trazado por esferas;
+  - **Translúcido**: el rayo atraviesa las superficies y acumula luz;
+  - **Denso**: pasos fijos que acumulan la trampa de órbita del fractal, con normales y sombras en una versión
+    barata del fractal;
+  - **Lámina 2D en el espacio**: un plano que lleva una banda y sus patrones, de pie sobre un suelo.
+- **Superficie**:
+  - coordenadas de espacio, de tubo (ángulo y profundidad) o de curva (a lo largo y a través);
+  - caleidoscopio, torsión, deriva y deformación;
+  - patrones: azulejos Voronoi (Manhattan, euclídea o Chebyshov) con bisel, juntas luminosas y destellos;
+    ruido fbm con deformación de dominio; subdivisión recursiva animada; bandas;
+  - ondas expansivas en la pared del túnel.
+- **Luz**:
+  - entornos de paneles de luz, cielo con franjas u oscuro;
+  - sol, o lámpara que viaja con la cámara;
+  - sombras suaves, Fresnel, especular, dispersión cromática, película fina, y la mezcla de sombras frías con
+    luces cálidas.
+- **Atmósfera**: niebla de color móvil, pulsos de luz en profundidad, resplandor al fondo del túnel y suelo de
+  baldosas.
+
+**Operadores nuevos** (`engine/ops/escena.ts`, 124 en total):
+- Caminos: senoidal con deriva, y por puntos (secuencias de baja discrepancia, idénticas en CPU y GPU).
+- «Seguir camino».
+- Tubo interior: redondo o poligonal, con giro y respiración.
+- Rotar sobre un eje, con oscilación y sesgo.
+- Turbulencia.
+- Espiral logarítmica (publica el radio).
+- Fractal de inversión.
+- Fractal de pliegues (KIFS, publica log2 de su escala).
+- Bandas 2D alrededor de una parábola (distancia exacta de Quílez), una onda o un anillo. Publican sus coordenadas.
+
+**Segunda tanda** (`engine/ops/escena2.ts`, 129 operadores en total). Añade estas herramientas, cada una con su
+plantilla en la galería:
+
+- **Poliedro (Wythoff)**:
+  - pliegues de simetría de knighty (tipos 2–5, vértice U, V, W);
+  - publica su cara, sus aristas y sus vértices;
+  - va con el trazado nuevo **Vidrio con espejos interiores**: refleja por fuera; por dentro rebota entre las
+    caras con absorción de Beer, una esfera interior y aristas que brillan;
+  - entorno «caja de luz con sol».
+- **Cúpula geodésica**:
+  - espejos del icosaedro y una malla triangular proyectada en la esfera;
+  - piezas que suben, se separan o se adelgazan con una onda;
+  - publica el borde, la cara interior y un color por pieza;
+  - va con el acabado **Clásico** (llave, cielo, contraluz, Fresnel) y con «Color por caras y aristas».
+- **Mutación senoidal**:
+  - un campo de burbujas que se puede atravesar;
+  - va con el acabado **Vidrio caliente**: reflejo y refracción falsos sobre un entorno de ruido, brillo acumulado
+    durante la marcha y cargas eléctricas;
+  - además: oclusión ambiental, lámpara viajera y ojo de pez.
+- **Cáusticas**:
+  - un patrón de agua iterado;
+  - se ve en el trazado nuevo **Pantalla 2D** o sobre cualquier superficie;
+  - color por la intensidad del patrón.
+- **Truchet 3D**:
+  - arcos superelípticos orientados al azar en cada celda;
+  - va con el acabado **Oclusión por pasos** y con color por posición.
+- **Anillos periódicos**:
+  - celdas en coordenadas cilíndricas que giran y laten;
+  - van con el acabado **Conteo de pasos**, el color de los primeros raymarchers.
+
+El camino senoidal acepta ahora términos cruzados. La varita tiene seis familias nuevas: poliedros de espejos,
+cúpulas, burbujas de vidrio, patrones en pantalla, Truchet y anillos.
+
+**Canales laterales** (`engine/aux.ts`): un operador marca la distancia que devuelve con datos extra (trampa de
+órbita, coordenadas de curva). Quien compila los encuentra bajo cualquier envoltura: escalas, uniones,
+complementos.
+
+**Plantillas.** Hay cuatro en la galería. Cada una recrea un tipo de shader de Shadertoy usando solo estas
+herramientas:
+- Túnel de azulejos.
+- Espiral fractal.
+- Musgo fractal.
+- Parábola de vidrio.
+
+**Varita.** El arquetipo **Escena programable** sale aproximadamente un 30 % de las veces con «cualquier estilo».
+Combina cinco familias, cada una con todos sus números sorteados:
+- túneles en vuelo;
+- nebulosas de espacio plegado;
+- jardines fractales, comprobados en la CPU para que no salgan vacíos;
+- objetos en órbita;
+- láminas sobre suelo.
+
+Si una escena se pasa del presupuesto, se le recortan los pasos.
+
+**Editor.** En el inspector de la capa:
+- plantilla, **Escena nueva** y **Variar**;
+- **Editar programa** como texto;
+- **Abrir en el laboratorio**: la geometría se abre como grafo de nodos; se edita allí y el botón **Usar en «capa»**
+  de un nodo la devuelve a la capa (`graphToProgram`).
+
+**Coste.** El modelo está ajustado con tiempos medidos. Los trazados translúcido y denso recorren todos sus pasos;
+el sólido para antes. Las calidades media y baja reducen pasos y sombras.
+
+**Pruebas.**
+- `test/escena.mjs`: 80 combinaciones de módulos al azar más las plantillas compilan y dibujan.
+- `test/ui20.mjs`: recorrido del editor y del laboratorio.
+- Paridad CPU/GPU de cada operador y de sus canales en `test/engine_gpu.ts`.
 
 ## Catálogo ampliado: formas procedurales
 
