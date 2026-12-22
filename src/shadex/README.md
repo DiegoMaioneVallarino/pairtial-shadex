@@ -308,8 +308,58 @@ superiores, y siempre recablea algo. **Variar esta** también deriva las cantida
 En Explorar, las propuestas que salen planas, quemadas o con grano (contraste, exposición y salto entre píxeles
 medidos en la miniatura) se descartan y se regeneran solas, hasta tres veces.
 
-Plantillas de ejemplo: **Crisol · Hebras sobre bloques**, **Pasillo con anillos**, **Escamas y cinta** y **Orbe
-que se funde**. La semilla las reproduce exactas.
+Plantillas de ejemplo: **Crisol · Escamas en marea**, **Corredor de bloques**, **Cristal tallado** y **Túnel de
+membranas**. La semilla las reproduce exactas.
+
+## Calidad y rendimiento
+
+**Niveles de calidad** (`core/quality.ts`, `applyQuality(scene, tier)`): la misma escena, más barata donde menos se
+nota.
+- `alta`: tal como se diseñó.
+- `media`:
+  - Viaje con un 25 % menos de pasos, sin sombras suaves ni translucidez, y la mitad de reflejo;
+  - volumen con un 20 % menos de pasos;
+  - campos con 5 octavas como máximo;
+  - Hopf y nudos más ligeros;
+  - Luz espacial con 24 muestras como máximo;
+  - láminas de glow, 6 como máximo.
+- `baja`:
+  - la mitad de pasos y ningún extra tras el impacto;
+  - Luz espacial por el camino rápido y sin aberración cromática;
+  - campos con 4 octavas y una etapa de distorsión;
+  - tejidos con 2 iteraciones, hebras más cortas y sin tinta;
+  - láminas de glow, 3 como máximo.
+
+Cada nivel sugiere también un techo de resolución (1 · 0.85 · 0.7).
+
+**Runtime de página:** `new ShadexPage({ tier: 'auto' })` elige el nivel inicial según la GPU, la memoria y el tipo de
+dispositivo. Primero adapta la resolución. Si aun en la mínima llega tarde durante unos 3 intervalos, baja un nivel:
+recompila en segundo plano y sigue dibujando la versión actual hasta tener lista la nueva, así que nunca hay un
+fotograma negro (como mucho dos bajadas). `page.setTier('media')` lo fija a mano, y el panel de diagnóstico
+muestra el nivel.
+
+**Editor:**
+- En la barra del escenario, "Calidad alta/media/baja" muestra cómo se verá en dispositivos que bajen de nivel.
+- El diagnóstico muestra el **coste estimado** de la escena (en naranja si supera el presupuesto).
+- **Medir dispositivo** (o `?bench` en la URL) recorre todas las plantillas como una página real: valores fijados en
+  el shader y la misma resolución interna. Mide la compilación, los fps y el percentil 95 del tiempo por fotograma.
+  El modo completo vuelve a medir las pesadas en calidad media y baja. Los resultados se guardan en tu cuenta
+  (cuando corre dentro de Claude), se descargan o se copian.
+
+**Coste estimado** (`sceneCost`): un modelo lineal por características (pasos, extras, oleaje, hebras, muestras de
+glow × instancias…) ajustado por mínimos cuadrados contra tiempos medidos de cada plantilla. La correlación es de
+0.88 (0.93 en escala logarítmica); la unidad equivale a unos 10 ms en el banco de referencia. `COST_BUDGET = 6` es
+provisional y se recalibra con mediciones en teléfonos reales. Crisol usa este mismo modelo para su presupuesto.
+
+**Pruebas:**
+- `node test/visual.mjs` compara cada plantilla con su imagen de referencia en `test/refs/`.
+  `node test/visual.mjs update` regenera las referencias.
+- `test/budget.ts` comprueba que toda plantilla cabe en el presupuesto al menos en calidad baja y que su shader no
+  pasa de 96 KB. También lista las pesadas.
+- `test/perf.mjs` mide el coste relativo de cada plantilla por nivel. Con eso se recalibran los pesos.
+
+Las semillas de Crisol ahora reproducen la misma escena en cualquier navegador: el barajado usa Fisher-Yates con
+la semilla, en lugar de un comparador aleatorio que cada motor JavaScript resuelve distinto.
 
 ## Generar y explorar
 

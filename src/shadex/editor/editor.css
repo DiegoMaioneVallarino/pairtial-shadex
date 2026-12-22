@@ -383,3 +383,5 @@
   .sx-range::-webkit-slider-thumb { width: 22px; height: 22px; margin-top: -9px; }
   .sx-field { padding: 8px 2px; }
 }
+
+.sx-app .is-heavy { color: #ffb36b; }

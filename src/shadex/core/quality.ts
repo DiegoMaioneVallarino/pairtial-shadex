@@ -1,0 +1,131 @@
+/**
+ * Quality tiers. The same scene, made cheaper where the eye notices least:
+ *  - alta  : as authored
+ *  - media : fewer ray steps, no soft shadows / subsurface, lighter detail loops
+ *  - baja  : half the ray steps, no post-hit extras, fast glow, no chromatic aberration, fewer octaves
+ * Resolution is handled separately (the page runtime adapts its internal scale); a tier also suggests one.
+ */
+import { clone, type Scene, type Layer } from './ir';
+
+export type Tier = 'alta' | 'media' | 'baja';
+export const TIERS: Tier[] = ['alta', 'media', 'baja'];
+export const TIER_LABEL: Record<Tier, string> = { alta: 'Alta', media: 'Media', baja: 'Baja' };
+/** suggested ceiling for the internal resolution scale (× CSS pixels × dpr) */
+export const TIER_SCALE: Record<Tier, number> = { alta: 1, media: 0.85, baja: 0.7 };
+
+const cap = (o: Record<string, number>, k: string, f: (v: number) => number) => { if (typeof o[k] === 'number') o[k] = f(o[k]); };
+
+function layerQuality(l: Layer, tier: Tier) {
+  const s = l.shape.params, h = l.shade.params;
+  const med = tier === 'media';
+  switch (l.shape.type) {
+    case 'accum':
+      cap(s, 'steps', v => Math.max(med ? 36 : 24, Math.round(v * (med ? 0.75 : 0.5))));
+      cap(s, 'shadow', () => 0);
+      cap(s, 'sss', () => 0);
+      cap(s, 'reflect', v => (med ? v * 0.5 : 0));
+      cap(s, 'edges', v => (med ? v : 0));
+      cap(s, 'ao', v => (med ? v : 0));
+      cap(s, 'normals', () => 0);
+      cap(s, 'iter', v => Math.min(v, med ? 12 : 10));
+      break;
+    case 'volume':
+      cap(s, 'steps', v => Math.max(med ? 40 : 28, Math.round(v * (med ? 0.8 : 0.6))));
+      cap(s, 'glow', v => (med ? v : v * 0.5));
+      break;
+    case 'field':
+      cap(s, 'octaves', v => Math.min(v, med ? 5 : 4));
+      if (!med) cap(s, 'stages', v => Math.min(v, 1));
+      break;
+    case 'weave':
+      cap(s, 'iterate', v => Math.min(v, med ? 3 : 2));
+      cap(s, 'strands', v => Math.min(v, med ? 5 : 3));
+      if (!med) cap(s, 'ink', () => 0);
+      break;
+    case 'hopf':
+      cap(s, 'count', v => Math.max(3, Math.round(v * (med ? 0.75 : 0.5))));
+      cap(s, 'rings', v => Math.max(2, Math.round(v * (med ? 0.75 : 0.5))));
+      break;
+    case 'knot':
+      cap(s, 'segments', v => Math.max(48, Math.round(v * (med ? 0.8 : 0.6))));
+      break;
+  }
+  // the outline-integral glow of "Luz espacial" is the most expensive material: fewer samples, or the fast path
+  cap(h, 'glowSamples', v => (med ? Math.min(v, 24) : 0));
+  if (!med) { l.chroma = { ...l.chroma, amount: 0 }; }
+  if (l.stack) l.stack = { ...l.stack, count: Math.min(l.stack.count, med ? 6 : 3) };
+}
+
+/** a cheaper copy of the scene for the given tier (the original is never touched) */
+export function applyQuality(scene: Scene, tier: Tier): Scene {
+  if (tier === 'alta') return scene;
+  const out = clone(scene);
+  for (const l of out.layers) layerQuality(l, tier);
+  // animations that drive a capped value must not push it back up
+  for (const [path, a] of Object.entries(out.anims ?? {})) {
+    const [id, ...rest] = path.split('.');
+    const l = out.layers.find(x => x.id === id);
+    if (!l || rest[0] !== 'shape' || !['steps', 'octaves', 'iterate', 'strands', 'segments'].includes(rest[1])) continue;
+    const v = l.shape.params[rest[1]];
+    out.anims[path] = { ...a, min: Math.min(a.min, v), max: Math.min(a.max, v) };
+  }
+  return out;
+}
+
+/** starting tier from what the browser tells us about the device (the runtime then adapts by measuring) */
+export function guessTier(gpu: string): Tier {
+  const g = gpu.toLowerCase();
+  const nav = navigator as Navigator & { deviceMemory?: number };
+  const phone = matchMedia('(pointer: coarse)').matches;
+  if (/swiftshader|llvmpipe|software|mali-[gt][0-9]{1,2}\b|mali-4|adreno \(tm\) [2-5][0-9]{2}|powervr|intel\(r\) (hd|uhd) graphics [0-9]{3}\b/.test(g)) return 'baja';
+  if ((nav.deviceMemory ?? 8) <= 3 || (navigator.hardwareConcurrency ?? 8) <= 4) return 'baja';
+  if (phone) return 'media';
+  return 'alta';
+}
+
+/** what drives a scene's cost, per frame and pixel (summed over visible layers) */
+export const COST_FEATURES = ['accumSteps', 'accumSurface', 'accumExtras', 'accumWave', 'accumShafts', 'volTunnel', 'volObject', 'field', 'weave', 'weaveFlow', 'weaveRelief', 'knot', 'hopf', 'litGlow', 'layers', 'chroma'] as const;
+export function costFeatures(scene: Scene): Record<(typeof COST_FEATURES)[number], number> {
+  const f = Object.fromEntries(COST_FEATURES.map(k => [k, 0])) as Record<(typeof COST_FEATURES)[number], number>;
+  for (const l of scene.layers) {
+    if (!l.visible) continue;
+    const s = l.shape.params;
+    const inst = Math.max(1, l.stack?.count ?? 1) * (l.repeat && l.repeat.mode !== 'none' ? Math.min(l.repeat.count ?? 1, 12) : 1);
+    f.layers += 1;
+    switch (l.shape.type) {
+      case 'accum': {
+        const st = (s.steps ?? 60) / 64 * (1 + ((s.geoB ?? 0) > 0 ? 0.6 : 0) + (s.fold ?? 0) * 0.2);
+        f.accumSteps += st;
+        if (Math.round(s.reading ?? 0) === 3) f.accumSurface += st;
+        f.accumExtras += ['ao', 'shadow', 'sss', 'reflect', 'edges'].reduce((a, k) => a + ((s[k] ?? 0) > 0 ? 1 : 0), 0) + ((s.normals ?? 0) > 0 ? 2 : 0);
+        if ((s.wave ?? 0) > 0) f.accumWave += st;
+        if ((s.shafts ?? 0) > 0) f.accumShafts += 1;
+        break;
+      }
+      case 'volume': if (Math.round(s.kind ?? 0) === 6) f.volTunnel += (s.steps ?? 64) / 64; else f.volObject += (s.steps ?? 64) / 64; break;
+      case 'field': f.field += (s.octaves ?? 5) / 5 * (1 + Math.round(s.stages ?? 1)); break;
+      case 'weave': {
+        const it = Math.round(s.iterate ?? 1), samples = (s.relief ?? 0) > 0 || (s.ink ?? 0) > 0 ? ((s.ink ?? 0) > 0 ? 5 : 3) : 1;
+        if (Math.round(s.motif ?? 0) === 2) f.weaveFlow += it * (s.strands ?? 5) / 5 * samples; else f.weave += it;
+        f.weaveRelief += samples - 1;
+        break;
+      }
+      case 'knot': f.knot += (s.segments ?? 110) / 100 * inst; break;
+      case 'hopf': f.hopf += (s.count ?? 32) / 32 * inst; break;
+    }
+    if (l.shade.type === 'lit') f.litGlow += (l.shade.params.glowSamples ?? 0) / 24 * inst;
+    if ((l.chroma?.amount ?? 0) > 0) f.chroma += 1;
+  }
+  return f;
+}
+/** weights fitted (least squares) against per-template timings; unit ≈ 10 ms in the reference harness */
+export const COST_WEIGHTS: Record<(typeof COST_FEATURES)[number], number> = { accumSteps: 1.898, accumSurface: 0.156, accumExtras: 0.292, accumWave: 5.667, accumShafts: 1.036, volTunnel: 1.181, volObject: 0.24, field: 0.063, weave: 0.015, weaveFlow: 6.68, weaveRelief: 0.223, knot: 3.215, hopf: 5.247, litGlow: 0.972, layers: 0.251, chroma: 0.892 };
+/** provisional budget (to be recalibrated with device bench results): above it a scene is flagged as heavy */
+export const COST_BUDGET = 6;
+/** relative cost estimate of a scene */
+export function sceneCost(scene: Scene): number {
+  const f = costFeatures(scene);
+  let c = 0;
+  for (const k of COST_FEATURES) c += f[k] * COST_WEIGHTS[k];
+  return +Math.max(0.1, c).toFixed(2);
+}

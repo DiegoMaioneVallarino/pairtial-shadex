@@ -11,6 +11,7 @@
 import { MAX_LIGHTS, clone, newId, type Scene, type Layer, type Light, type Hex, type Ease, type ShapeType, type Influence, type InflTarget } from './ir';
 import { SHAPES, SHADES } from './primitives';
 import { makeLayer, makeLight, makeGroup, PRESETS, PRESET_LABELS } from './presets';
+import { sceneCost, COST_BUDGET } from './quality';
 
 export type Archetype = 'orbe' | 'fibras' | 'luz' | 'cosmos' | 'objeto3d' | 'viaje' | 'tejido' | 'crisol' | 'seda' | 'vidrio' | 'volumen' | 'liquido' | 'simbolo' | 'claro';
 export const ARCHETYPES: { id: Archetype; label: string; hint: string }[] = [
@@ -551,14 +552,15 @@ function rotateHue(hex: string, deg: number): Hex {
  * ------------------------------------------------------------------------------------------- */
 
 /** relative GPU cost of a layer (the budget keeps hybrids playable on phones) */
-const COST: Partial<Record<ShapeType, number>> = { accum: 3, volume: 3, knot: 2, hopf: 2, field: 1.5 };
-const cost = (l: Layer) => (COST[l.shape.type] ?? 1) + (l.shape.type === 'weave' && Math.round(l.shape.params.motif ?? 0) === 2 ? 1 : 0);
+const cost = (l: Layer) => sceneCost({ layers: [l] } as Scene);   // calibrated against measured timings
 /** covers the whole frame (so a normal blend on top would hide what is beneath) */
 const fullFrame = (l: Layer) => l.shape.type === 'accum'
   || (l.shape.type === 'weave' && Math.round(l.shape.params.coverage ?? 0) === 0)
   || (l.shape.type === 'field' && (l.shape.params.level ?? 0) < -0.5);
 
 // textures fill the frame and fuse; objects sit on top. Hybrids are built mostly from textures
+/** seeded Fisher–Yates: the same seed gives the same order in every JS engine (a random sort comparator does not) */
+function shuffle<T>(r: Rng, xs: readonly T[]): T[] { const a = [...xs]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 const TEXTURES: Archetype[] = ['viaje', 'tejido', 'cosmos', 'fibras', 'liquido', 'seda', 'tejido', 'viaje'];
 const OBJECTS: Archetype[] = ['objeto3d', 'orbe', 'luz', 'vidrio', 'volumen', 'simbolo'];
 
@@ -607,19 +609,19 @@ function wire(r: Rng, l: Layer, below: Layer[]) {
 export function crucible(seed = newSeed()): Scene {
   const r = rng('crisol:' + seed);
   const nLayers = r.pick([2, 3, 3, 3]);
-  const tex = [...TEXTURES].sort(() => r() - 0.5), obj = [...OBJECTS].sort(() => r() - 0.5);
+  const tex = shuffle(r, TEXTURES), obj = shuffle(r, OBJECTS);
   // ground and middle from textures; the top is an object 40% of the time
   const fams = [...new Set([tex[0], tex[1], ...(r.chance(0.4) ? [obj[0]] : []), ...tex.slice(2), ...obj])];
   const sources: Scene[] = [];
   const layers: Layer[] = [];
   const anims: Scene['anims'] = {};
-  let budget = 5;
+  let budget = COST_BUDGET;
   for (const fam of fams) {
     if (layers.length >= nLayers) break;
     const sc = generate(`${seed}:${fam}`, fam);
     const l = mainLayer(r, sc);
     const c = cost(l);
-    if (c > budget || (c >= 3 && layers.some(x => cost(x) >= 3))) continue;
+    if (c > budget || (c >= COST_BUDGET * 0.5 && layers.some(x => cost(x) >= COST_BUDGET * 0.5))) continue;   // one heavy layer at most
     if (OBJECTS.includes(fam) && layers.some(x => !fullFrame(x) && x.shape.type !== 'weave')) continue;   // one object at most
     budget -= c;
     sources.push(sc);
@@ -643,8 +645,8 @@ export function cross(a: Scene, b: Scene, seed = newSeed()): Scene {
   const r = rng('cruce:' + seed);
   const out = clone(a);
   out.anims = { ...(a.anims ?? {}) };
-  const take = b.layers.filter(l => l.visible).sort(() => r() - 0.5).slice(0, r.pick([1, 1, 2]));
-  let budget = 6 - out.layers.reduce((s, l) => s + cost(l), 0);
+  const take = shuffle(r, b.layers.filter(l => l.visible)).slice(0, r.pick([1, 1, 2]));
+  let budget = COST_BUDGET - out.layers.reduce((s, l) => s + cost(l), 0);
   for (const l of take) {
     if (cost(l) > budget) continue;
     budget -= cost(l);
@@ -689,10 +691,10 @@ export function mutate(src: Scene, seed = newSeed(), amount = 0.25): Scene {
 
 // a few hybrids worth keeping, as templates (the seed reproduces them exactly)
 for (const [key, seed, label] of [
-  ['crisol1', 'vfpnz', 'Crisol · Hebras sobre bloques'],
-  ['crisol2', 'vhyh4', 'Crisol · Pasillo con anillos'],
-  ['crisol3', 'vdguu', 'Crisol · Escamas y cinta'],
-  ['crisol4', 'v0', 'Crisol · Orbe que se funde'],
+  ['crisol1', 'hd', 'Crisol · Escamas en marea'],
+  ['crisol2', 'h10o7', 'Crisol · Corredor de bloques'],
+  ['crisol3', 'h16s6', 'Crisol · Cristal tallado'],
+  ['crisol4', 'h1cw5', 'Crisol · Túnel de membranas'],
 ] as const) {
   PRESETS[key] = () => ({ ...crucible(seed), name: label });
   PRESET_LABELS[key] = label;

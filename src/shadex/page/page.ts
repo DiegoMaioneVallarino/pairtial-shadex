@@ -15,6 +15,7 @@
  */
 import type { Scene } from '../core/ir';
 import { compile } from '../core/compiler';
+import { applyQuality, guessTier, TIER_SCALE, TIERS, type Tier } from '../core/quality';
 import { wrapFragment } from '../core/runtime';
 
 export interface PageOptions {
@@ -27,6 +28,8 @@ export interface PageOptions {
   targetFps?: number;
   /** small on-screen panel with GPU, fps, scale and per-piece compile times */
   debug?: boolean;
+  /** quality tier: 'auto' guesses it from the GPU and drops a tier when even the lowest resolution is too slow */
+  tier?: 'auto' | Tier;
   /** fade-in duration once a piece is ready, ms */
   fadeMs?: number;
 }
@@ -61,6 +64,8 @@ interface Piece {
   cssW: number;
   cssH: number;
   shown: boolean;
+  /** a cheaper version compiling in the background after a tier change; swapped in once ready */
+  next?: Prog;
 }
 
 const VERT = `#version 300 es
@@ -92,7 +97,10 @@ export class ShadexPage {
   private t0 = performance.now();
   private still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   private scale: number;
-  private opts: Required<Omit<PageOptions, 'quality'>> & { quality: 'auto' | number };
+  private opts: Required<Omit<PageOptions, 'quality' | 'tier'>> & { quality: 'auto' | number; tier: 'auto' | Tier };
+  private tier: Tier = 'alta';
+  private slowWindows = 0;
+  private tierChanges = 0;
   private frameTimes: number[] = [];
   private lastFrame = 0;
   private lastDrop = 0;
@@ -114,6 +122,7 @@ export class ShadexPage {
       targetFps: options.targetFps ?? 60,
       debug: options.debug ?? false,
       fadeMs: options.fadeMs ?? 600,
+      tier: options.tier ?? 'auto',
     };
     this.scale = typeof this.opts.quality === 'number' ? this.opts.quality : this.opts.maxScale;
 
@@ -128,6 +137,8 @@ export class ShadexPage {
     this.glCanvas = document.createElement('canvas');
     this.gl = this.glCanvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
     if (this.gl) this.initGL();
+    this.tier = this.opts.tier === 'auto' ? guessTier(this.gpu) : this.opts.tier;
+    if (typeof this.opts.quality !== 'number') this.scale = this.maxScale();
     this.glCanvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.lost = true; for (const p of this.pieces) p.el.classList.remove('shadex-live'); });
     this.glCanvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.initGL(); this.progs.clear(); for (const p of this.pieces) { p.prog = this.program(p.scene); p.shown = false; } });
 
@@ -213,8 +224,22 @@ export class ShadexPage {
   }
 
   /* compilation -------------------------------------------------------------------------- */
+  private maxScale() { return +(this.opts.maxScale * TIER_SCALE[this.tier]).toFixed(2); }
+
+  /** current tier (after any automatic drop) */
+  get currentTier(): Tier { return this.tier; }
+
+  /** Switch tier: every piece recompiles in the background and keeps drawing its current version meanwhile. */
+  setTier(t: Tier) {
+    if (t === this.tier) return;
+    this.tier = t; this.tierChanges++;
+    this.scale = Math.min(this.scale, this.maxScale());
+    for (const p of this.pieces) { const n = this.program(p.scene); if (n !== p.prog) p.next = n; }
+    this.stillDrawn = false;
+  }
+
   private program(scene: Scene): Prog {
-    const source = wrapFragment(compile(scene, 'export').source);
+    const source = wrapFragment(compile(applyQuality(scene, this.tier), 'export').source);
     const cached = this.progs.get(source);
     if (cached) return cached;
     const prog: Prog = { key: source, program: null, state: 'compiling', started: performance.now(), ms: 0, uTime: null, uRes: null, source };
@@ -278,6 +303,7 @@ export class ShadexPage {
     const t = this.still ? 8 : (now - this.t0) / 1000;
     let drawn = 0;
     for (const p of this.pieces) {
+      if (p.next && p.next.state !== 'compiling') { if (p.next.state === 'ready' || p.prog.state !== 'ready') p.prog = p.next; p.next = undefined; }
       if (!p.visible || p.prog.state !== 'ready' || p.cssW < 2 || p.cssH < 2) continue;
       const k = dpr * this.scale * p.scale;
       const w = Math.max(1, Math.round(p.cssW * k)), h = Math.max(1, Math.round(p.cssH * k));
@@ -319,9 +345,18 @@ export class ShadexPage {
     if (avg > budget * 1.3 && this.scale > this.opts.minScale) {
       this.scale = Math.max(this.opts.minScale, +(this.scale - 0.1).toFixed(2));
       this.lastDrop = now;
-    } else if (avg < budget * 1.08 && this.scale < this.opts.maxScale && now - this.lastDrop > 6000) {
-      this.scale = Math.min(this.opts.maxScale, +(this.scale + 0.05).toFixed(2));
-    }
+      this.slowWindows = 0;
+    } else if (avg > budget * 1.3) {
+      // already at the lowest resolution and still late: after ~3 windows, drop a tier (never more than twice)
+      if (++this.slowWindows >= 3 && this.opts.tier === 'auto' && this.tierChanges < 2) {
+        const i = TIERS.indexOf(this.tier);
+        if (i < TIERS.length - 1) { this.setTier(TIERS[i + 1]); this.scale = Math.min(this.maxScale(), this.opts.minScale + 0.15); }
+        this.slowWindows = 0;
+      }
+    } else if (avg < budget * 1.08 && this.scale < this.maxScale() && now - this.lastDrop > 6000) {
+      this.scale = Math.min(this.maxScale(), +(this.scale + 0.05).toFixed(2));
+      this.slowWindows = 0;
+    } else this.slowWindows = 0;
   }
 
   /* diagnostics -------------------------------------------------------------------------- */
@@ -330,6 +365,7 @@ export class ShadexPage {
       gpu: this.gpu,
       fps: this.fps,
       scale: this.scale,
+      tier: this.tier,
       dpr: Math.min(window.devicePixelRatio || 1, this.opts.maxDpr),
       parallelCompile: !!this.parallel,
       maxFragmentUniformVectors: this.gl ? this.gl.getParameter(this.gl.MAX_FRAGMENT_UNIFORM_VECTORS) as number : 0,
@@ -351,7 +387,7 @@ export class ShadexPage {
     const s = this.stats();
     const esc = (x: string) => x.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
     const fpsCls = s.fps >= this.opts.targetFps * 0.9 ? 'ok' : s.fps >= 30 ? 'w' : 'e';
-    this.hud.innerHTML = `<button type="button" aria-label="Ocultar diagnóstico">✕</button><b>Shadex</b> · <span class="${fpsCls}">${s.fps} fps</span> · escala ${s.scale.toFixed(2)} · dpr ${s.dpr}<br>`
+    this.hud.innerHTML = `<button type="button" aria-label="Ocultar diagnóstico">✕</button><b>Shadex</b> · <span class="${fpsCls}">${s.fps} fps</span> · calidad ${s.tier} · escala ${s.scale.toFixed(2)} · dpr ${s.dpr}<br>`
       + `GPU: ${esc(s.gpu || '—')}<br>compilación ${s.parallelCompile ? 'en segundo plano' : 'bloqueante'} · máx. uniforms ${s.maxFragmentUniformVectors}<br>`
       + s.pieces.map(p => `${p.visible ? '●' : '○'} ${esc(p.name)}: ${p.state === 'ready' ? `<span class="ok">${p.compileMs} ms</span> · ${p.px[0]}×${p.px[1]}` : p.state === 'error' ? '<span class="e">error</span>' : '<span class="w">compilando…</span>'}`).join('<br>');
     this.hud.querySelector('button')?.addEventListener('click', () => this.showHud(false));

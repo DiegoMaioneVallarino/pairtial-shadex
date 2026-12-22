@@ -9,6 +9,8 @@ import { ShadexRenderer } from '../core/runtime';
 import { animValue } from '../core/compiler';
 import { toEmbed, toJSON, toShadertoy, encodeScene, decodeScene, validateScene } from '../core/export';
 import { generate, mutate, cross, newSeed, ARCHETYPES, type Archetype } from '../core/generate';
+import { applyQuality, sceneCost, COST_BUDGET, TIERS, TIER_LABEL, type Tier } from '../core/quality';
+import { runBench } from './bench';
 import { detectStore, saveFile, type LibraryStore, type LibraryItem } from './library';
 
 type Sel = { kind: 'layer'; id: string } | { kind: 'light'; id: string } | { kind: 'group'; id: string } | { kind: 'background' } | { kind: 'finish' } | { kind: 'field' };
@@ -110,6 +112,8 @@ export class ShadexEditor {
   private last = 0;
   private raf = 0;
   private resScale = 0.75;
+  private previewTier: Tier = 'alta';
+  private viewCache: { sig: string; tier: Tier; scene: Scene } | null = null;
   private pageLight = false;
   private frames = 0;
   private fpsT = 0;
@@ -145,6 +149,7 @@ export class ShadexEditor {
     this.sel = this.scene.layers.length ? { kind: 'layer', id: this.scene.layers[this.scene.layers.length - 1].id } : { kind: 'background' };
     this.root = h('div', { class: 'sx-app' });
     host.append(this.root);
+    if (/[?&#]bench\b/.test(location.search + location.hash)) setTimeout(() => runBench(this.root), 300);
     this.build();
     try {
       this.renderer = new ShadexRenderer(this.canvas);
@@ -324,13 +329,18 @@ export class ShadexEditor {
     const res = h('input', { type: 'range', min: '0.25', max: '1', step: '0.05', value: String(this.resScale), class: 'sx-mini-range', 'aria-label': 'Resolución' }) as HTMLInputElement;
     const resLabel = h('span', { class: 'sx-dim' }, `${Math.round(this.resScale * 100)} %`);
     res.addEventListener('input', () => { this.resScale = parseFloat(res.value); resLabel.textContent = `${Math.round(this.resScale * 100)} %`; this.layoutCard(); });
+    const tierSel = h('select', { class: 'sx-select sx-select--sm', title: 'Calidad de la vista previa: así se verá en dispositivos que bajen de nivel' },
+      ...TIERS.map(t => h('option', { value: t }, `Calidad ${TIER_LABEL[t].toLowerCase()}`))) as HTMLSelectElement;
+    tierSel.value = this.previewTier;
+    tierSel.addEventListener('change', () => { this.previewTier = tierSel.value as Tier; this.viewCache = null; });
     const pageBtn = h('button', { class: 'sx-chip', onclick: () => { this.pageLight = !this.pageLight; this.stageEl.classList.toggle('is-light', this.pageLight); pageBtn.textContent = this.pageLight ? 'Página clara' : 'Página oscura'; } }, 'Página oscura');
 
     this.stageEl = h('section', { class: 'sx-stage' }, this.cardEl, this.errorEl);
     const stageWrap = h('div', { class: 'sx-stage-wrap' },
       this.stageEl,
       h('div', { class: 'sx-stagebar' },
-        this.playBtn, this.aspectSelect, pageBtn,
+        this.playBtn, this.aspectSelect, pageBtn, tierSel,
+        h('button', { class: 'sx-chip', title: 'Mide compilación y fps de todas las plantillas en este dispositivo', onclick: () => runBench(this.root) }, 'Medir dispositivo'),
         h('label', { class: 'sx-res' }, h('span', { class: 'sx-dim' }, 'Resolución'), res, resLabel),
         h('span', { class: 'sx-hint' }, 'Arrastra para mover · rueda para escalar'),
         this.diagEl,
@@ -450,10 +460,11 @@ export class ShadexEditor {
     this.last = now;
     if (this.playing) this.time += dt;
     if (!this.renderer) return;
-    this.renderer.sync(this.scene);
+    const view = this.view();
+    this.renderer.sync(view);
     if (this.renderer.lastError) this.showError(this.renderer.lastError);
     else if (!this.errorEl.hidden) this.errorEl.hidden = true;
-    this.renderer.draw(this.scene, this.time);
+    this.renderer.draw(view, this.time);
     // animated sliders follow the shader's ping-pong (same clock: time × speed)
     const T = this.time * this.scene.speed;
     for (const b of this.bindings) {
@@ -468,7 +479,10 @@ export class ShadexEditor {
     if (now - this.fpsT > 500) {
       this.fpsEl.textContent = `${Math.round(this.frames * 1000 / (now - this.fpsT))} fps`;
       const st = this.renderer.stats;
-      this.diagEl.textContent = st.maxVectors ? `${st.vectors}/${st.maxVectors} vec · ${st.compileMs} ms` : '';
+      const cost = sceneCost(this.view());
+      this.diagEl.textContent = st.maxVectors ? `${st.vectors}/${st.maxVectors} vec · ${st.compileMs} ms · coste ${cost}` : '';
+      this.diagEl.classList.toggle('is-heavy', cost > COST_BUDGET);
+      this.diagEl.title = cost > COST_BUDGET ? 'Escena pesada: en móviles de gama media bajará de calidad' : `Coste estimado de la escena (presupuesto: ${COST_BUDGET})`;
       this.diagEl.classList.toggle('is-warn', st.vectors > st.maxVectors * 0.8 || st.compileMs > 1500);
       this.frames = 0;
       this.fpsT = now;
@@ -1234,6 +1248,16 @@ export class ShadexEditor {
     const exposure = mean < 0.04 || mean > 0.93 ? 0 : 1;
     const clean = hf > 0.16 ? Math.max(0, 1 - (hf - 0.16) * 8) : 1;   // pixel-to-pixel jitter = grain
     return contrast * exposure * clean;
+  }
+
+  /** the scene as the preview draws it: the authored one, or a cheaper copy for the chosen quality tier */
+  private view(): Scene {
+    if (this.previewTier === 'alta') return this.scene;
+    const sig = JSON.stringify(this.scene);
+    if (!this.viewCache || this.viewCache.sig !== sig || this.viewCache.tier !== this.previewTier) {
+      this.viewCache = { sig, tier: this.previewTier, scene: applyQuality(this.scene, this.previewTier) };
+    }
+    return this.viewCache.scene;
   }
 
   /** still of the scene as it is on screen right now */
