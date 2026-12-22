@@ -12,12 +12,13 @@ import { MAX_LIGHTS, clone, type Scene, type Layer, type Light, type Hex, type E
 import { SHAPES, SHADES } from './primitives';
 import { makeLayer, makeLight, makeGroup } from './presets';
 
-export type Archetype = 'orbe' | 'fibras' | 'luz' | 'cosmos' | 'seda' | 'vidrio' | 'volumen' | 'liquido' | 'simbolo' | 'claro';
+export type Archetype = 'orbe' | 'fibras' | 'luz' | 'cosmos' | 'objeto3d' | 'seda' | 'vidrio' | 'volumen' | 'liquido' | 'simbolo' | 'claro';
 export const ARCHETYPES: { id: Archetype; label: string; hint: string }[] = [
   { id: 'fibras', label: 'Fibras', hint: 'Fibración de Hopf y nudos en 3D' },
   { id: 'orbe', label: 'Orbe', hint: 'Objeto iluminado por focos: resplandor espacial y focos interiores' },
   { id: 'luz', label: 'Luz sobre oscuro', hint: 'Cintas y arcos que emiten luz' },
   { id: 'cosmos', label: 'Cosmos', hint: 'Nebulosas, horizontes y pulsos de ruido fractal' },
+  { id: 'objeto3d', label: 'Objeto 3D', hint: 'Dados, celosías, giroides y túneles con holofoil, vidrio o seda' },
   { id: 'seda', label: 'Seda', hint: 'Pliegues satinados' },
   { id: 'vidrio', label: 'Vidrio', hint: 'Esferas que refractan' },
   { id: 'volumen', label: 'Volumen', hint: 'Formas 2D con luz espacial' },
@@ -242,6 +243,28 @@ export function generate(seed = newSeed(), archetype?: Archetype): Scene {
       shade: { intensity: 1.1, core: 1, fill: 0.6, halo: 0.25, edge: 0, flow: 0 },
     }));
     anims[`${main.id}.${arcs ? 'shape.length' : 'shape.amplitude'}`] = arcs ? anim(r, 0.4, 0.8, tempo) : anim(r, 0.12, 0.3, tempo);
+  }
+
+  if (kind === 'objeto3d') {
+    const obj = r.pick([0, 1, 2, 3, 4, 5, 5, 6] as const);
+    const tunnel = obj === 6;
+    const mat = tunnel ? 'glow' : r.pick(obj === 4 ? ['glass', 'holo', 'silk'] as const : ['holo', 'holo', 'silk', 'glass'] as const);
+    const shadeP: Record<string, Record<string, number>> = {
+      holo: { flow: 0.05, base: r.range(0.15, 0.4), film: r.range(0.6, 0.9), thickness: r.range(0.9, 2), bands: r.range(0.2, 0.55), bandFreq: r.range(6, 14), bandAngle: r.range(0, 6.28), sparkle: r.range(0.3, 0.65), sparkleSize: r.range(0.004, 0.008), gloss: r.range(0.8, 1.3), opacity: 1 },
+      silk: { light: r.range(1.6, 2.6), sheen: r.range(0.8, 1.3), gloss: r.range(20, 50), shadow: 0.8, rim: r.range(0.6, 1), opacity: 1, flow: 0.05 },
+      glass: { flow: 0, transparency: r.range(0.25, 0.45), refraction: r.range(0.2, 0.32), fresnel: 1, highlight: 1.4, iridescence: r.range(0.1, 0.3), tint: 0.12, dispersion: r.range(0.5, 1) },
+      glow: { intensity: 1.3, core: 0.5, fill: 0.9, halo: 0.2, edge: 0.2, flow: 0, falloff: 0 },
+    };
+    layers.push(makeLayer('volume', mat, {
+      name: ['Caja', 'Dado', 'Toro', 'Octaedro', 'Celosía', 'Giroide', 'Túnel'][obj],
+      palette: ramp(p, 0, r), warp: still,
+      transform: tunnel ? undefined : { x: focus.x * 0.6, y: focus.y * 0.6, rotation: 0, scale: 1, blur: 0 },
+      shape: { kind: obj, size: tunnel ? 0.2 : r.range(0.19, 0.26), round: r.range(0.15, 0.4), thick: tunnel ? r.range(0.04, 0.07) : obj === 4 ? r.range(0.16, 0.24) : r.range(0.08, 0.14),
+        cells: obj === 5 ? r.int(1, 2) : r.int(2, 4), yaw: r.range(0, 6.28), pitch: tunnel ? 0 : r.range(0.3, 0.6), spin: r.range(0.12, 0.35) * tempo * (r.chance(0.5) ? 1 : -1),
+        tumble: tunnel ? 0 : r.range(0.05, 0.3), fov: tunnel ? 1.6 : 2.2, speed: tunnel ? r.range(0.3, 0.8) * tempo : 0, glow: tunnel ? 0.18 : 0, steps: obj >= 4 ? 80 : 64 },
+      shade: shadeP[mat],
+    }));
+    if (!tunnel) lights = [makeLight({ name: 'Barrido', kind: 'sweep', x: 0, y: 0, radius: 0.08, rotation: r.range(0.3, 1.2), intensity: 1.4, color: '#ffffff', height: 0.5, orbit: 0.9, speed: 0.2 * tempo, aspect: 0.5 })];
   }
 
   if (kind === 'cosmos') {

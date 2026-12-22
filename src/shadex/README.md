@@ -149,10 +149,36 @@ Detalles nuevos en otras formas:
 Plantillas nuevas: **Nebulosa**, **Pulso**, **Arcoíris suave** y **Nudo (3, 5)**. El generador tiene el estilo
 **Cosmos** (horizontes, pulsos y nubes de ruido fractal).
 
+## Volumen 3D y materiales holográficos
+
+`volume` (Volumen 3D) traza rayos contra una pequeña biblioteca de SDF dentro de la capa: caja redondeada,
+dado (con puntos hundidos), toro, octaedro, celosía, giroide y túnel de marcos. La capa entrega normales 3D
+reales en espacio de vista, así que **todos los materiales funcionan encima**: luz espacial, seda, vidrio,
+sólido, luz y holofoil.
+
+- Cámara por capa: giro horizontal, inclinación, giro continuo, volteo y focal (`fov`). El túnel pone la
+  cámara dentro y avanza con `speed`; `round` gira cada marco un poco más (espiral).
+- Cobertura con distancia angular (como un cono por píxel): bordes suaves sin halos falsos cuando el rayo
+  roza muchos objetos.
+- `glow`: glow volumétrico acumulado a lo largo del rayo. `steps` controla la calidad y el coste (24–120).
+- La posición, la escala y los símbolos de la capa siguen funcionando: el objeto se coloca como una forma 2D.
+
+**Holofoil** (`holo`): película fina cuyo tono cambia con el ángulo de la superficie, bandas de difracción
+que se deslizan, purpurina que destella cuando su faceta mira a la cámara, y brillo de las luces de escena.
+Sirve también en formas 2D con bisel.
+
+**Vidrio · dispersión** (`dispersion`): cada canal de color se refracta un poco distinto, con flecos de arcoíris
+donde el vidrio está más inclinado.
+
+Plantillas: **Dado holográfico**, **Celosía de vidrio**, **Túnel de cajas** y **Giroide**. El generador tiene
+el estilo **Objeto 3D**.
+
+En móvil, un volumen 3D cuesta como varias capas 2D: deja `steps` en 56–72 y usa una sola capa 3D por escena.
+
 ## Generar y explorar
 
 `generate(seed?, archetype?)` crea una escena aleatoria pero coherente a partir de un **arquetipo**
-(`orbe`, `fibras`, `luz`, `cosmos`, `seda`, `vidrio`, `volumen`, `liquido`, `simbolo`, `claro`) y reglas fijas:
+(`orbe`, `fibras`, `luz`, `cosmos`, `objeto3d`, `seda`, `vidrio`, `volumen`, `liquido`, `simbolo`, `claro`) y reglas fijas:
 
 - color: un tono base de familias agradables + una armonía (análoga, complementaria dividida, triádica, monocroma); el fondo siempre teñido por la paleta
 - composición: el elemento principal en un tercio; luces y elementos secundarios lo equilibran

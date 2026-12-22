@@ -156,6 +156,25 @@ export const SHAPES: Record<ShapeType, PrimitiveDef & { instanced: boolean; maxI
       p('spikes', 'Destellos de difracción', 0, 2, 0, 0.01, { safe: [0, 0] }),
     ],
   },
+  volume: {
+    label: 'Volumen 3D', hint: 'Objeto 3D trazado por rayos: caja, dado, toro, octaedro, celosía, giroide o túnel de cajas. Los materiales leen sus normales reales',
+    instanced: false,
+    params: [
+      p('kind', 'Objeto', 0, 6, 0, 1, { int: true, options: ['Caja redondeada', 'Dado', 'Toro', 'Octaedro', 'Celosía', 'Giroide', 'Túnel de cajas'], group: 'Objeto' }),
+      p('size', 'Tamaño', 0.05, 0.6, 0.24, 0.005, { safe: [0.18, 0.3], group: 'Objeto' }),
+      p('round', 'Redondeo / tubo / giro por marco', 0, 1, 0.25, 0.01, { safe: [0.15, 0.45], group: 'Objeto' }),
+      p('thick', 'Grosor (celosía, giroide, túnel)', 0.01, 0.4, 0.1, 0.005, { safe: [0.06, 0.16], group: 'Objeto' }),
+      p('cells', 'Celdas', 1, 8, 3, 1, { int: true, safe: [2, 4], group: 'Objeto' }),
+      p('yaw', 'Giro horizontal', 0, 6.283, 0.6, 0.01, { angle: true, group: 'Cámara' }),
+      p('pitch', 'Inclinación', -1.5, 1.5, 0.45, 0.01, { safe: [0.25, 0.6], group: 'Cámara' }),
+      p('spin', 'Giro continuo', -2, 2, 0.25, 0.01, { safe: [0.1, 0.4], group: 'Cámara' }),
+      p('tumble', 'Volteo', 0, 1, 0.15, 0.01, { safe: [0, 0.3], group: 'Cámara' }),
+      p('fov', 'Perspectiva (focal)', 0.6, 5, 2, 0.01, { safe: [1.6, 2.6], group: 'Cámara' }),
+      p('speed', 'Avance (túnel)', 0, 3, 0.6, 0.01, { safe: [0.3, 1], group: 'Cámara' }),
+      p('glow', 'Glow volumétrico', 0, 3, 0, 0.01, { safe: [0, 0.6], group: 'Trazado' }),
+      p('steps', 'Calidad (pasos)', 24, 120, 64, 1, { int: true, safe: [56, 72], group: 'Trazado' }),
+    ],
+  },
   field: {
     label: 'Campo procedural', hint: 'Ruido fractal con distorsión: nebulosas, humo, mármol, horizontes. El umbral recorta una isolínea',
     instanced: false,
@@ -245,6 +264,23 @@ export const SHADES: Record<ShadeType, PrimitiveDef> = {
       p('highlight', 'Brillo especular', 0, 3, 1, 0.01, { safe: [0.5, 1.5] }),
       p('iridescence', 'Iridiscencia', 0, 1, 0.15, 0.01, { safe: [0, 0.6] }),
       p('tint', 'Tinte', 0, 1, 0.3, 0.01, { safe: [0.1, 0.6] }),
+      p('dispersion', 'Dispersión (arcoíris en el borde)', 0, 1, 0, 0.01, { safe: [0, 0.5] }),
+    ],
+  },
+  holo: {
+    label: 'Holofoil', hint: 'Lámina holográfica: película fina que cambia con el ángulo, bandas de difracción y purpurina',
+    params: [
+      flow,
+      p('base', 'Color base', 0, 1, 0.35, 0.01, { safe: [0.2, 0.5], group: 'Lámina' }),
+      p('film', 'Película (holo)', 0, 1, 0.75, 0.01, { safe: [0.5, 0.9], group: 'Lámina' }),
+      p('thickness', 'Grosor de película', 0.2, 4, 1.4, 0.01, { safe: [0.9, 2], group: 'Lámina' }),
+      p('bands', 'Bandas de difracción', 0, 1, 0.4, 0.01, { safe: [0.2, 0.6], group: 'Difracción' }),
+      p('bandFreq', 'Densidad de bandas', 1, 40, 9, 0.1, { safe: [5, 14], group: 'Difracción' }),
+      p('bandAngle', 'Dirección de bandas', 0, 6.283, 0.8, 0.01, { angle: true, group: 'Difracción' }),
+      p('sparkle', 'Purpurina', 0, 1, 0.5, 0.01, { safe: [0.25, 0.7], group: 'Purpurina' }),
+      p('sparkleSize', 'Tamaño de purpurina', 0.002, 0.03, 0.006, 0.0005, { safe: [0.004, 0.01], group: 'Purpurina' }),
+      p('gloss', 'Brillo especular', 0, 2, 1, 0.01, { safe: [0.6, 1.4], group: 'Purpurina' }),
+      p('opacity', 'Opacidad', 0, 1, 1, 0.01, { safe: [1, 1] }),
     ],
   },
   solid: {
@@ -659,6 +695,100 @@ Hit shapeKnot(vec2 p,float i,float t,float px,float fam,float pp,float qq,float 
   }
   return h;
 }`,
+  volume: /* glsl */ `
+// ---- Volume 3D: sphere tracing of a small SDF library, normals in view space (z toward the viewer)
+mat3 sx_rX(float a){ float c=cos(a),s=sin(a); return mat3(1.,0.,0.,0.,c,s,0.,-s,c); }
+mat3 sx_rY(float a){ float c=cos(a),s=sin(a); return mat3(c,0.,-s,0.,1.,0.,s,0.,c); }
+float sx_rbox(vec3 q,vec3 b,float r){ vec3 d=abs(q)-b+r; return length(max(d,0.))+min(max(d.x,max(d.y,d.z)),0.)-r; }
+float sx_pips(vec2 uv,float a,float s,float pr,float mode){
+  // pip layouts on one face: 0 → 1, 1 → 4, 2 → 5
+  float d=length(vec3(uv,a));
+  if(mode>.5){ vec2 c=abs(uv)-vec2(s*.5); d=length(vec3(c,a)); if(mode>1.5) d=min(d,length(vec3(uv,a))); }
+  return d-pr;
+}
+float sx_vol(vec3 q,float kind,float sz,float rd,float th,float cells,float t,out float tag){
+  tag=0.;
+  if(kind<.5) return sx_rbox(q,vec3(sz),rd*sz);
+  if(kind<1.5){
+    float d=sx_rbox(q,vec3(sz),max(rd,.12)*sz);
+    float pr=sz*.17, e=sz*1.05; vec3 a=abs(q);
+    float pip=min(sx_pips(q.yz,a.x-e,sz,pr,0.),min(sx_pips(q.xz,a.y-e,sz,pr,1.),sx_pips(q.xy,a.z-e,sz,pr,2.)));
+    tag=1.-smoothstep(-.004,.004,pip);
+    return max(d,-pip);
+  }
+  if(kind<2.5){ float tube=sz*mix(.12,.6,rd); return length(vec2(length(q.xz)-sz,q.y))-tube; }
+  if(kind<3.5){ vec3 a=abs(q); return (a.x+a.y+a.z-sz*1.35)*.57735-rd*sz*.3; }
+  if(kind<4.5){
+    float c=2.*sz/max(cells,1.);
+    vec3 r=mod(q+c*.5,c)-c*.5;
+    float bars=min(length(r.xy),min(length(r.yz),length(r.zx)))-th*c*.5;
+    vec3 cid=floor((q+c*.5)/c); tag=fract(dot(cid,vec3(.13,.29,.41)));
+    return max(sx_rbox(q,vec3(sz),rd*sz*.5),bars);
+  }
+  if(kind<5.5){
+    float k=cells*PI/sz;
+    float g=dot(sin(q*k),cos(q.yzx*k));
+    tag=.5+.25*g;
+    return max(length(q)-sz*1.15,(abs(g)-th*3.)/(k*1.6));
+  }
+  // tunnel: square frames along z, each one turned a little more
+  float c=sz*2./max(cells*.5,.5);
+  float zz=q.z+t;
+  float id=floor(zz/c+.5); float z=zz-c*id;
+  vec2 xy=sx_rot(id*rd*.6)*q.xy;
+  vec2 b=vec2(sz*2.6,sz*1.7); vec2 dd=abs(xy)-b;
+  float sq=length(max(dd,0.))+min(max(dd.x,dd.y),0.);
+  tag=fract(id*.137);
+  return length(max(vec2(abs(sq)-th*sz,abs(z)-th*sz*.6),0.))-th*sz*.15;
+}
+Hit shapeVolume(vec2 p,float i,float t,float px,float kind,float sz,float rd,float th,float cells,float yaw,float pitch,float spin,float tumble,float fov,float speed,float glow,float steps){
+  kind=floor(kind+.5); cells=floor(cells+.5);
+  bool tun=kind>5.5;
+  mat3 R=sx_rY(yaw+spin*t)*sx_rX(pitch+tumble*sin(t*.7));
+  vec3 ro=tun?vec3(0.):vec3(0.,0.,-fov);
+  vec3 rdir=normalize(vec3(p,fov));
+  float adv=tun?t*speed*sz*2.:0.;
+  if(tun){ rdir=sx_rY(yaw*.15)*sx_rX(pitch*.15)*rdir; float ca=cos(spin*t),sa=sin(spin*t); R=mat3(ca,sa,0.,-sa,ca,0.,0.,0.,1.); }
+  float tmax=tun?sz*30.:fov+sz*4.;
+  float tt=tun?0.:max(fov-sz*2.2,0.);
+  float dmin=1e9, tAt=fov, acc=0., tag=0., d=1e9;
+  bool hit=false;
+  for(int k=0;k<120;k++){
+    if(float(k)>=steps) break;
+    vec3 pos=ro+rdir*tt;
+    vec3 q=R*pos; if(tun) q.z+=adv;
+    d=sx_vol(q,kind,sz,rd,th,cells,t,tag);
+    float da=d/max(tt,1e-3);                          // angular distance: what the pixel cone sees
+    if(da<dmin){ dmin=da; tAt=tt; }
+    acc+=exp(-max(d,0.)*60./sz)*.035*(tun?exp(-tt*.4/sz*.1):1.);
+    if(d<.0005*tt+.0002){ hit=true; break; }
+    tt+=d*.9;
+    if(tt>tmax) break;
+  }
+  Hit h;
+  vec3 nw=vec3(0.,0.,-1.);
+  if(hit){
+    vec3 pos=ro+rdir*tt; vec2 e=vec2(.0008*max(tt,.2),-.0008*max(tt,.2)); float tg;
+    #define SXV(o) sx_vol(R*(pos+o)+vec3(0.,0.,adv),kind,sz,rd,th,cells,t,tg)
+    nw=normalize(e.xyy*SXV(e.xyy)+e.yyx*SXV(e.yyx)+e.yxy*SXV(e.yxy)+e.xxx*SXV(e.xxx));
+    #undef SXV
+    tAt=tt; dmin=0.;
+  }
+  vec3 n=vec3(nw.x,nw.y,-nw.z);                       // view space: +z faces the viewer
+  h.cov=hit?1.:1.-smoothstep(0.,px/fov*1.2,dmin);
+  float sil=dmin*fov;                                 // screen-space distance to the silhouette (outside)
+  h.sd=hit?-max(n.z,0.)*sz*.35:sil;
+  h.g=hit?(length(n.xy)>1e-4?normalize(n.xy):vec2(0.,1.)):(length(p)>1e-4?normalize(p):vec2(0.,1.));
+  h.n=hit?n:vec3(h.g*.9,.3);
+  h.dc=abs(h.sd); h.w=th*sz*.3+.002; h.v=1.-max(n.z,0.);
+  vec3 ql=R*(ro+rdir*tAt);
+  h.t=kind>3.5?tag:clamp(.5+.3*n.y+.12*n.x+.1*ql.y/sz,0.,1.);
+  if(kind>.5&&kind<1.5&&hit) h.t=mix(h.t,0.,tag);      // dice pips take the shadow colour
+  float fog=tun?exp(-tAt*.13/sz)*smoothstep(sz*.6,sz*3.,tAt):1.;   // tunnel: fade the far end and the frames brushing the camera
+  h.m=fog;
+  if(glow>0.){ float gv=clamp(acc*glow,0.,1.); h.cov=max(h.cov,gv); if(!hit) h.t=tun?fract(tAt*.05/sz):.5; }
+  return h;
+}`,
   field: /* glsl */ `
 // Procedural field: fBm with nested domain warp (Quilez), drifting. Value f in ~0..1.
 float sx_fieldV(vec2 p,float t,float sc,float oct,float gain,float wp,float stg,float sp,float bias,float ba,float seed,float bs){
@@ -826,9 +956,14 @@ vec4 shadeSilk(Hit h,vec2 wp,vec2 cw,vec3 pa,vec3 pb,vec3 pc,float t,float flow,
   return vec4(c*a,a);
 }`,
   glass: /* glsl */ `
-vec4 shadeGlass(Hit h,vec2 wp,vec2 cw,vec3 pa,vec3 pb,vec3 pc,float t,float flow,float transp,float refr,float fres,float highlight,float irid,float tint){
+vec4 shadeGlass(Hit h,vec2 wp,vec2 cw,vec3 pa,vec3 pb,vec3 pc,float t,float flow,float transp,float refr,float fres,float highlight,float irid,float tint,float disp){
   vec3 n=h.n; float nz=max(n.z,0.);
-  vec3 bg=sx_background(wp-n.xy*refr*(1.2-nz),t);
+  vec2 off=n.xy*refr*(1.2-nz);
+  vec3 bg=sx_background(wp-off,t);
+  if(disp>0.){ // each wavelength bends a little differently: rainbow fringes where the glass is steep
+    float k=disp*.6;
+    bg=vec3(sx_background(wp-off*(1.-k),t).r,bg.g,sx_background(wp-off*(1.+k),t).b);
+  }
   bg=mix(bg,bg*mix(vec3(1.),pb*2.,.8),tint);
   float F=clamp(.04+pow(1.-nz,3.)*fres,0.,1.);
   vec3 R=reflect(vec3(0.,0.,-1.),n);
@@ -847,9 +982,37 @@ vec4 shadeGlass(Hit h,vec2 wp,vec2 cw,vec3 pa,vec3 pb,vec3 pc,float t,float flow
   vec4 Lg=sx_lights(wp,t);
   float glint=(1.-exp(-Lg.a))*highlight*(.35+F*1.4);
   float k=h.cov*h.m;
+  if(disp>0.) env=mix(env,env*sx_film((1.-nz)*2.5+t*flow*.3)*1.6,disp*(1.-nz));
   float a=k*clamp(mix(1.,F+spec+glint*.5,transp),0.,1.);
   vec3 c=k*(body*(1.-F)*(1.-transp)+env*F+vec3(spec)+Lg.rgb*glint);
   return vec4(c,a);
+}`,
+  holo: /* glsl */ `
+vec4 shadeHolo(Hit h,vec2 wp,vec2 cw,vec3 pa,vec3 pb,vec3 pc,float t,float flow,float base,float film,float thick,float bands,float bfreq,float bang,float sparkle,float ssize,float gloss,float opacity){
+  vec3 n=h.n; float nz=max(n.z,0.);
+  vec3 L=normalize(vec3(-.5,.6,1.)); vec3 H=normalize(L+vec3(0.,0.,1.));
+  float dif=max(dot(n,L),0.);
+  vec3 col=sx_pal(pa,pb,pc,h.t+t*flow)*(.35+.75*dif);
+  // thin film: hue follows the viewing angle and the tilt of the surface
+  float ang=(1.-nz)*thick*2.+dot(n.xy,vec2(.7,.4))*thick+t*flow*.4;
+  vec3 fl=sx_film(ang);
+  // diffraction grating: spectral bands that slide as the surface (or the light) moves
+  vec2 bd=vec2(cos(bang),sin(bang));
+  float bx=dot(wp,bd)*bfreq+dot(n.xy,bd)*bfreq*.6-t*flow*2.;
+  vec3 gr=sx_film(bx*.15)*(.55+.45*cos(bx*TAU));
+  vec3 c=mix(col,col*.3+fl*mix(vec3(1.),pc,.25)*1.1,film*(1.-base));
+  c+=gr*bands*(.35+.65*(1.-nz))*.6;
+  // glitter: cells that flash when their facet faces the viewer
+  vec2 gc=floor(wp/max(ssize,1e-4));
+  float hs=sx_hash(gc), hs2=sx_hash(gc+17.3);
+  float facet=pow(max(0.,.5+.5*sin(hs*60.+dot(n.xy,vec2(9.,7.))*4.+t*(1.5+hs2*2.))),24.);
+  vec2 fc=fract(wp/max(ssize,1e-4))-.5;
+  c+=mix(vec3(1.),sx_film(hs2+ang),.6)*facet*step(1.-sparkle*.6,hs)*smoothstep(.5,.1,length(fc))*sparkle*2.5;
+  float sp=pow(max(dot(n,H),0.),40.)*gloss*1.6+pow(1.-nz,4.)*gloss*.5;
+  vec4 Ls=sx_lights(wp,t);
+  c+=vec3(sp)*mix(vec3(1.),fl,.4)+Ls.rgb*(1.-exp(-Ls.a))*(.3+.9*(1.-nz))*fl*gloss;
+  float a=h.cov*opacity*h.m;
+  return vec4(c*a,a);
 }`,
   solid: /* glsl */ `
 vec4 shadeSolid(Hit h,vec2 wp,vec2 cw,vec3 pa,vec3 pb,vec3 pc,float t,float flow,float shading,float sheen,float opacity){
@@ -906,9 +1069,9 @@ export const PERIM_FN: Partial<Record<ShapeType, string>> = {
 
 export const SHAPE_FN: Record<ShapeType, string> = {
   circle: 'shapeCircle', box: 'shapeBox', polygon: 'shapePolygon', superformula: 'shapeSuperformula', hopf: 'shapeHopf', knot: 'shapeKnot',
-  ribbon: 'shapeRibbon', arc: 'shapeArc', orb: 'shapeOrb', blob: 'shapeBlob', particles: 'shapeParticles', field: 'shapeField',
+  ribbon: 'shapeRibbon', arc: 'shapeArc', orb: 'shapeOrb', blob: 'shapeBlob', particles: 'shapeParticles', field: 'shapeField', volume: 'shapeVolume',
 };
 export const SHADE_FN: Record<ShadeType, string> = {
   lit: 'shadeLit',
-  glow: 'shadeGlow', silk: 'shadeSilk', glass: 'shadeGlass', solid: 'shadeSolid',
+  glow: 'shadeGlow', silk: 'shadeSilk', glass: 'shadeGlass', solid: 'shadeSolid', holo: 'shadeHolo',
 };

@@ -67,6 +67,7 @@ const ICON = {
   linear: '<svg viewBox="0 0 24 24"><path d="M3 17L21 7"/><path d="M3 12L15 5.5M9 18.5 21 12" opacity=".45"/></svg>',
   superformula: '<svg viewBox="0 0 24 24"><path d="M12 3c1.5 4 3.5 5.5 8 6-3.5 2.4-4.3 4.5-3 9-3.6-2.6-6.4-2.6-10 0 1.3-4.5.5-6.6-3-9 4.5-.5 6.5-2 8-6z"/></svg>',
   hopf: '<svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="4"/><ellipse cx="12" cy="12" rx="4" ry="9"/><ellipse cx="12" cy="12" rx="7" ry="6" transform="rotate(35 12 12)"/></svg>',
+  volume: '<svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg>',
   knot: '<svg viewBox="0 0 24 24"><path d="M12 4c4 0 6 3 4.5 6S9 13 7.5 16 8 21 12 20s5-4 3.5-7S8 10 7.5 7 8 4 12 4z"/></svg>',
   particles: '<svg viewBox="0 0 24 24"><circle cx="5" cy="6" r="1.4"/><circle cx="12" cy="4" r="1"/><circle cx="18" cy="9" r="1.6"/><circle cx="8" cy="14" r="1.1"/><circle cx="15" cy="17" r="1.3"/><circle cx="20" cy="20" r="1"/><circle cx="4" cy="20" r="1.2"/></svg>',
 };
@@ -502,9 +503,9 @@ export class ShadexEditor {
   private addLayer(t: ShapeType) {
     this.record();
     const flat = t === 'circle' || t === 'box' || t === 'polygon' || t === 'superformula';
-    const shade: ShadeType = flat ? 'lit' : t === 'orb' ? 'glass' : t === 'blob' ? 'solid' : t === 'knot' ? 'silk' : 'glow';
+    const shade: ShadeType = flat ? 'lit' : t === 'orb' ? 'glass' : t === 'blob' ? 'solid' : t === 'knot' ? 'silk' : t === 'volume' ? 'holo' : 'glow';
     const l = makeLayer(t, shade, {
-      palette: randomPalette(), warp: flat || t === 'hopf' || t === 'knot' ? { amount: 0, scale: 1.5, speed: 0.15 } : undefined,
+      palette: randomPalette(), warp: flat || t === 'hopf' || t === 'knot' || t === 'volume' ? { amount: 0, scale: 1.5, speed: 0.15 } : undefined,
       // many overlapping rings: a gentler glow so the centre does not burn out
       shade: t === 'hopf' ? { intensity: 0.85, core: 1.1, fill: 0.15, halo: 0.12, edge: 0.15 } : undefined,
     });

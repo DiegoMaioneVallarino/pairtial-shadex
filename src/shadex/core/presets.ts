@@ -167,6 +167,58 @@ export const PRESETS: Record<string, () => Scene> = {
     ]);
   },
 
+  dado: () => {
+    const die = makeLayer('volume', 'holo', {
+      name: 'Dado holográfico', palette: ['#1d1a3a', '#8c8fd8', '#f4f2ff'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { kind: 1, size: 0.2, round: 0.22, thick: 0.1, cells: 3, yaw: 0.7, pitch: 0.55, spin: 0.35, tumble: 0.25, fov: 2.2, speed: 0, glow: 0, steps: 64 },
+      shade: { flow: 0.05, base: 0.25, film: 0.85, thickness: 1.5, bands: 0.45, bandFreq: 10, bandAngle: 0.8, sparkle: 0.55, sparkleSize: 0.005, gloss: 1.1, opacity: 1 },
+    });
+    return scene('Dado holográfico', 1.6, {
+      base: '#07070f', drift: 0.05,
+      points: [pt(-0.35, 0.25, 0.45, '#1c1640'), pt(0.4, -0.3, 0.4, '#0d2232'), off, off],
+    }, [die], { vignette: 0.28, tonemap: 0.9, tonemapMode: 1 }, 1, [
+      makeLight({ name: 'Barrido', kind: 'sweep', x: 0, y: 0, radius: 0.08, rotation: 0.6, intensity: 1.4, color: '#ffffff', height: 0.5, orbit: 0.9, speed: 0.2, aspect: 0.5 }),
+    ]);
+  },
+
+  celosia: () => {
+    const lat = makeLayer('volume', 'glass', {
+      name: 'Celosía de vidrio', palette: ['#03060c', '#1f3d58', '#cfe8ff'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { kind: 4, size: 0.22, round: 0.3, thick: 0.22, cells: 3, yaw: 0.6, pitch: 0.5, spin: 0.2, tumble: 0.15, fov: 2.2, speed: 0, glow: 0, steps: 80 },
+      shade: { flow: 0, transparency: 0.3, refraction: 0.3, fresnel: 1, highlight: 1.5, iridescence: 0.15, tint: 0.1, dispersion: 0.9 },
+    });
+    return scene('Celosía de vidrio', 1.6, {
+      base: '#0a0c14', drift: 0.12,
+      points: [pt(-0.45, 0.3, 0.45, '#ff6a3d'), pt(0.5, -0.25, 0.45, '#3d7bff'), pt(0.1, 0.45, 0.3, '#ffd34d'), pt(-0.2, -0.45, 0.35, '#b44dff')],
+    }, [lat], { vignette: 0.22, tonemap: 0.85 });
+  },
+
+  tunel: () => {
+    const tun = makeLayer('volume', 'glow', {
+      name: 'Túnel de cajas', palette: ['#2a0006', '#ff2436', '#ffd7cc'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { kind: 6, size: 0.2, round: 0.35, thick: 0.05, cells: 3, yaw: 0, pitch: 0, spin: 0.08, tumble: 0, fov: 1.6, speed: 0.5, glow: 0.18, steps: 72 },
+      shade: { intensity: 1.3, core: 0.5, fill: 0.9, halo: 0.2, edge: 0.2, flow: 0, falloff: 0 },
+    });
+    return scene('Túnel de cajas', 1.6, {
+      base: '#040103', drift: 0.03,
+      points: [pt(0, 0, 0.3, '#200208'), off, off, off],
+    }, [tun], { vignette: 0.35, tonemap: 1, tonemapMode: 2, exposure: 1.1 });
+  },
+
+  giroide: () => {
+    const gy = makeLayer('volume', 'silk', {
+      name: 'Giroide', palette: ['#2b0f2a', '#d4568f', '#ffe1ee'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { kind: 5, size: 0.24, round: 0.2, thick: 0.12, cells: 2, yaw: 0.3, pitch: 0.4, spin: 0.2, tumble: 0.2, fov: 2.2, speed: 0, glow: 0, steps: 80 },
+      shade: { light: 2.2, sheen: 1.1, gloss: 30, shadow: 0.8, rim: 0.9, opacity: 1, flow: 0.05 },
+    });
+    return scene('Giroide', 1.6, {
+      base: '#0c050c', drift: 0.05,
+      points: [pt(0.3, 0.3, 0.45, '#2a0c24'), pt(-0.4, -0.3, 0.4, '#140a24'), off, off],
+    }, [gy], { vignette: 0.3, tonemap: 0.85, tonemapMode: 1 }, 1, [
+      makeLight({ name: 'Rosa', x: 0.3, y: 0.3, radius: 0.5, intensity: 0.9, color: '#ffb3d1', orbit: 0.15, speed: 0.25 }),
+    ]);
+  },
+
   laminas: () => {
     const hole = makeLayer('circle', 'solid', { name: 'Hueco', visible: false, shape: { radius: 0.075 }, warp: { amount: 0, scale: 1, speed: 0 } });
     const flower = makeLayer('superformula', 'lit', {
@@ -470,7 +522,7 @@ export const PRESETS: Record<string, () => Scene> = {
 
 export const PRESET_LABELS: Record<string, string> = {
   esfera: 'Esfera Apple (resplandor espacial)',
-  nebulosa: 'Nebulosa (campo procedural, estrellas)', pulso: 'Pulso (anillo fractal, aberración, bucle)', arcoiris: 'Arcoíris suave (polar, espectro)', nudo35: 'Nudo (3, 5) con filetes',
+  nebulosa: 'Nebulosa (campo procedural, estrellas)', pulso: 'Pulso (anillo fractal, aberración, bucle)', arcoiris: 'Arcoíris suave (polar, espectro)', nudo35: 'Nudo (3, 5) con filetes', dado: 'Dado holográfico (3D, holofoil)', celosia: 'Celosía de vidrio (3D, dispersión)', tunel: 'Túnel de cajas (3D, glow volumétrico)', giroide: 'Giroide (3D, seda)',
   hopf: 'Fibración de Hopf', nudo: 'Nudo tórico', laminas: 'Láminas iridiscentes', mosaico: 'Mosaico hexagonal',
   liquido: 'Fusión líquida (fusión, transformación, barrido)', flor: 'Flor de luz (símbolo, máscara, animación)', materiallab: 'Esfera de luz (Material Lab)', bisel: 'Emblema biselado',
   silvana: 'Silvana', hyprant: 'Hyprant OS', paix: 'Paix Studio', pairtial: 'Pairtial', glass: 'Glass', lazo: 'Lazo iridiscente (2D)', blank: 'Vacía',
