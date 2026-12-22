@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pairtial — prueba de Shadex</title>
+<style>
+/*
+ VOICE   Pairtial's own landing, unchanged in spirit: bright, airy, product-grade
+ IDEA    the real page with its pictures replaced by live Shadex pieces, plus a test bar
+ PICTURE hero ribbon + five cards, all rendered by ONE WebGL context
+ COLOUR  white page, ink #111, brand orange→pink gradient
+ LAYOUT  hero two columns, bento grid of cards; stacks on phones
+*/
+:root{color-scheme:light;--ink:#121318;--dim:#5d606b;--line:#e6e6ec;--bg:#f8f8fa}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(4vw,16px)}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:22px 0}
+.logo{font-weight:800;font-size:26px;letter-spacing:-.03em;background:linear-gradient(90deg,#111 0 30%,#ff7a1a 30% 70%,#111 70%);-webkit-background-clip:text;background-clip:text;color:transparent}
+nav{display:flex;gap:26px;color:#33353d;font-size:15px}
+nav a{color:inherit;text-decoration:none}
+.cta{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 20px;border-radius:12px;background:#121318;color:#fff;font-weight:600;font-size:15px;text-decoration:none;border:1px solid #121318}
+.cta.ghost{background:#fff;color:#121318;border-color:#cfd0d6}
+.hero{display:grid;grid-template-columns:1.05fr .95fr;gap:24px;align-items:center;padding:12px 0 18px}
+.eyebrow{font-size:12px;color:var(--dim);margin:0 0 14px}
+h1{font-size:clamp(36px,5.2vw,64px);line-height:1.02;letter-spacing:-.035em;margin:0 0 16px;text-wrap:balance}
+h1 em{font-style:normal;background:linear-gradient(90deg,#ff6a00,#ff3fa0 70%,#c04bff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{font-size:clamp(17px,1.9vw,22px);color:#44464f;max-width:34ch;margin:0 0 24px}
+.actions{display:flex;flex-wrap:wrap;gap:12px}
+.hero-art{aspect-ratio:1.32;border-radius:28px;background:#f7f7fa center/cover}
+.section-label{display:flex;align-items:center;gap:14px;font-size:12px;color:var(--dim);margin:26px 0 14px}
+.section-label::after{content:"";flex:1;height:1px;background:var(--line)}
+.grid{display:grid;grid-template-columns:1.05fr 1fr 1fr;grid-template-rows:200px 180px;gap:12px;padding-bottom:28px}
+.card{position:relative;border-radius:18px;overflow:hidden;padding:22px 24px;display:flex;flex-direction:column;justify-content:flex-end;color:#fff;background:#111 center/cover;text-decoration:none;box-shadow:0 10px 30px rgba(20,20,40,.10)}
+.card.big{grid-row:span 2;padding:32px}
+.card.light{color:#121318}
+.card h2{margin:0 0 4px;font-size:clamp(22px,2.4vw,30px);letter-spacing:-.02em;line-height:1.1}
+.card.big h2{font-size:clamp(30px,3.6vw,48px)}
+.card p{margin:0;max-width:22ch;font-size:15px;line-height:1.35;opacity:.92}
+.card .go{position:absolute;right:18px;bottom:18px;width:42px;height:42px;border-radius:50%;border:1.5px solid currentColor;display:grid;place-items:center;font-size:18px}
+/* the test bar */
+.bar{position:sticky;top:0;z-index:50;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px max(4vw,16px);background:rgba(18,19,24,.92);color:#fff;font-size:13px;backdrop-filter:blur(10px)}
+.bar strong{margin-right:auto}
+.bar button{height:34px;padding:0 12px;border-radius:9px;border:1px solid rgba(255,255,255,.2);background:transparent;color:#fff;font:inherit;cursor:pointer}
+.bar button[aria-pressed=true]{background:#fff;color:#111}
+.bar .sep{width:1px;height:22px;background:rgba(255,255,255,.2)}
+body.compare .card>*:not(canvas){visibility:hidden}
+body.compare .shadex-canvas{opacity:0!important}
+footer{padding:20px 0 120px;color:var(--dim);font-size:13px;border-top:1px solid var(--line)}
+@media (max-width:860px){
+  nav{display:none}
+  .hero{grid-template-columns:1fr}
+  .hero-art{order:-1}
+  .grid{grid-template-columns:1fr 1fr;grid-template-rows:auto}
+  .card{min-height:170px}
+  .card.big{grid-column:span 2;grid-row:auto;min-height:300px}
+}
+@media (max-width:560px){
+  .grid{grid-template-columns:1fr}
+  .card.big{grid-column:auto}
+  .bar strong{width:100%}
+}
+@media (prefers-reduced-motion:reduce){.shadex-canvas{transition:none}}
+</style>
+</head>
+<body>
+<div class="bar" role="toolbar" aria-label="Prueba de Shadex">
+  <strong>Prueba de Shadex · 6 piezas, 1 contexto WebGL</strong>
+  <span>Calidad</span>
+  <button type="button" data-q="auto" aria-pressed="true">Auto</button>
+  <button type="button" data-q="0.35" aria-pressed="false">0.35</button>
+  <button type="button" data-q="0.6" aria-pressed="false">0.6</button>
+  <button type="button" data-q="1" aria-pressed="false">1</button>
+  <span class="sep"></span>
+  <button type="button" id="cmp" aria-pressed="false">Ver referencia</button>
+  <button type="button" id="hud" aria-pressed="true">Diagnóstico</button>
+</div>
+
+<div class="wrap">
+  <header>
+    <span class="logo">pairtial</span>
+    <nav><a href="#">Productos</a><a href="#">Ecosistema</a><a href="#">Código abierto</a><a href="#">Nosotros</a></nav>
+    <a class="cta" href="#">Explorar →</a>
+  </header>
+
+  <section class="hero">
+    <div>
+      <p class="eyebrow">Ideas reales. Sistemas posibles.</p>
+      <h1>La inteligencia para <em>crear nuevos sistemas.</em></h1>
+      <p class="lead">Agentes, interfaces, aplicaciones y análisis dentro de un ecosistema abierto.</p>
+      <div class="actions"><a class="cta" href="#">Explorar el ecosistema →</a><a class="cta ghost" href="#">Conocer Pairtial</a></div>
+    </div>
+    <div class="hero-art" data-shadex="lazo" data-poster="lazo" role="img" aria-label="Lazo de luz animado"></div>
+  </section>
+
+  <div class="section-label">Un ecosistema, cinco formas de crear</div>
+  <section class="grid">
+    <a class="card big" href="#" data-shadex="pairtial" data-poster="pairtial"><h2>Pairtial</h2><p>Diseña y coordina sistemas de agentes.</p><span class="go" aria-hidden="true">→</span></a>
+    <a class="card" href="#" data-shadex="paix" data-poster="paix"><h2>Paix Studio</h2><p>Crea webs y aplicaciones desde tu iPad.</p><span class="go" aria-hidden="true">→</span></a>
+    <a class="card light" href="#" data-shadex="hyprant" data-poster="hyprant"><h2>Hyprant OS</h2><p>El sistema web para descubrir y ejecutar aplicaciones.</p><span class="go" aria-hidden="true">→</span></a>
+    <a class="card" href="#" data-shadex="silvana" data-poster="silvana"><h2>Silvana</h2><p>Inteligencia artificial local y de código abierto.</p><span class="go" aria-hidden="true">→</span></a>
+    <a class="card" href="#" data-shadex="glass" data-poster="glass"><h2>Glass</h2><p>Analíticas claras para decisiones complejas.</p><span class="go" aria-hidden="true">→</span></a>
+  </section>
+
+  <footer>Página de prueba: las seis imágenes se sustituyen por piezas Shadex dibujadas por un único contexto WebGL. “Ver referencia” muestra las imágenes originales para comparar.</footer>
+</div>
+
+<script>__RUNTIME__</script>
+<script>
+{
+  const posters = __POSTERS__;
+  // the old images are the fallback: they stay under the canvas until each shader is live
+  document.querySelectorAll('[data-poster]').forEach(el => { el.style.backgroundImage = `url(${posters[el.dataset.poster]})`; });
+
+  const P = Shadex.PRESETS;
+  const scenes = { lazo: P.lazo(), pairtial: P.pairtial(), paix: P.paix(), hyprant: P.hyprant(), silvana: P.silvana(), glass: P.glass() };
+  let page = new Shadex.ShadexPage({ debug: true });
+  page.scan(scenes);
+
+  const hudBtn = document.getElementById('hud');
+  hudBtn.addEventListener('click', () => {
+    const on = hudBtn.getAttribute('aria-pressed') !== 'true';
+    hudBtn.setAttribute('aria-pressed', String(on));
+    page.showHud(on);
+  });
+  const cmp = document.getElementById('cmp');
+  cmp.addEventListener('click', () => {
+    const on = !document.body.classList.toggle('compare') ? false : true;
+    cmp.setAttribute('aria-pressed', String(on));
+  });
+  document.querySelectorAll('[data-q]').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('[data-q]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    const q = b.dataset.q === 'auto' ? 'auto' : parseFloat(b.dataset.q);
+    const hud = hudBtn.getAttribute('aria-pressed') === 'true';
+    page.destroy();
+    page = new Shadex.ShadexPage({ debug: hud, quality: q, maxScale: q === 'auto' ? undefined : q });
+    page.scan(scenes);
+  }));
+}
+</script>
+</body>
+</html>

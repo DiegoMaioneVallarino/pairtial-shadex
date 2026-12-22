@@ -188,6 +188,27 @@ export const PRESETS: Record<string, () => Scene> = {
       { exposure: 1.05, tonemap: 0.4, contrast: 1.05, saturation: 1, vignette: 0.35, grain: 0.08, linear: 0 });
   },
 
+  celosiagrad: () => {
+    const trip = makeLayer('accum', 'emit', {
+      name: 'Celosía graduada', palette: ['#06070c', '#9fb4c8', '#fff4e2'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { repeat: 0, reading: 1, geoA: 1, geoB: 0, steps: 64, speed: 1.3, scale: 1, camX: 0, camY: 0, fisheye: 1, spin: 0.3, thick: 0.0125, twist: 0.15, glitch: 0 },
+      shade: { flow: 0, intensity: 1.45, base: 1, mirror: 0.25, spec: 1.1, grade: 0.75, gradeMode: 1, gradeAngle: 2.2, opacity: 1 },
+    });
+    return scene('Celosía graduada', 1.6, { base: '#000000', drift: 0, points: [off, off, off, off] }, [trip],
+      { exposure: 1.05, tonemap: 0.4, contrast: 1.08, saturation: 1.1, vignette: 0.35, grain: 0.07, linear: 0 });
+  },
+
+  espejofuego: () => {
+    const trip = makeLayer('accum', 'emit', {
+      name: 'Espejo de fuego', palette: ['#120402', '#c2401a', '#ffe2a8'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { repeat: 0, reading: 0, geoA: 0, geoB: 0, steps: 64, speed: 0.8, scale: 1.1, camX: -0.3, camY: -0.15, spin: 0.2, twist: 1, glitch: 0.7, size: 0.24, radius: 0.15, planes: 0.8, thick: 0.013 },
+      shade: { flow: 0.02, intensity: 1.2, base: 0.25, mirror: 0.9, spec: 1.2, grade: 0.65, gradeMode: 0, gradeAngle: 1.57, opacity: 1 },
+      color: { mode: 'cosine', freq: 1, spread: 0.3 },
+    });
+    return scene('Espejo de fuego', 1.6, { base: '#000000', drift: 0, points: [off, off, off, off] }, [trip],
+      { exposure: 1.05, tonemap: 0.4, contrast: 1.05, saturation: 1.05, vignette: 0.3, grain: 0.07, linear: 0 });
+  },
+
   estrellas: () => {
     const trip = makeLayer('accum', 'emit', {
       name: 'Nido de estrellas', palette: ['#0a0f30', '#7d97ff', '#fff3dd'], warp: { amount: 0, scale: 1, speed: 0 },
@@ -713,7 +734,7 @@ export const PRESETS: Record<string, () => Scene> = {
 };
 
 export const PRESET_LABELS: Record<string, string> = {
-  esfera: 'Esfera Apple (resplandor espacial)', espejo: 'Espejo fractal (Happy Accident)', membranas: 'Celosía translúcida (membranas de luz)', estrellas: 'Nido de estrellas (kaliset)', marabajo: 'Mar desde abajo (oleaje, rayos de luz)', celosiaespejo: 'Mezcla · Accidente en celosía', dadoespejo: 'Mezcla · Dado en espejo', transmuta: 'Mezcla · Tubos ↔ cajas (se transforman)', membranasmar: 'Mezcla · Membranas del mar', nidogiroide: 'Mezcla · Estrellas en giroide', vuelo: 'Vuelo por el fractal (Menger, recorrido)', pasillo: 'Pasillo abstracto (líneas de curvatura)', cubos: 'Campo de cubos translúcidos', bloques: 'Bloques subdivididos (sol, sombras, translucidez)', pasilloespejo: 'Mezcla · Pasillo en espejo', anillos: 'Tejido · Anillos espectrales', perspex: 'Tejido · Telaraña de perspex', flujo: 'Tejido · Hebras de flujo', subdivision: 'Tejido · Subdivisión holográfica', telarana: 'Tejido · Telaraña iterada',
+  esfera: 'Esfera Apple (resplandor espacial)', espejo: 'Espejo fractal (Happy Accident)', membranas: 'Celosía translúcida (membranas de luz)', celosiagrad: 'Celosía graduada (gradación por dirección)', espejofuego: 'Espejo de fuego (borde de fuego)', estrellas: 'Nido de estrellas (kaliset)', marabajo: 'Mar desde abajo (oleaje, rayos de luz)', celosiaespejo: 'Mezcla · Accidente en celosía', dadoespejo: 'Mezcla · Dado en espejo', transmuta: 'Mezcla · Tubos ↔ cajas (se transforman)', membranasmar: 'Mezcla · Membranas del mar', nidogiroide: 'Mezcla · Estrellas en giroide', vuelo: 'Vuelo por el fractal (Menger, recorrido)', pasillo: 'Pasillo abstracto (líneas de curvatura)', cubos: 'Campo de cubos translúcidos', bloques: 'Bloques subdivididos (sol, sombras, translucidez)', pasilloespejo: 'Mezcla · Pasillo en espejo', anillos: 'Tejido · Anillos espectrales', perspex: 'Tejido · Telaraña de perspex', flujo: 'Tejido · Hebras de flujo', subdivision: 'Tejido · Subdivisión holográfica', telarana: 'Tejido · Telaraña iterada',
   nebulosa: 'Nebulosa (campo procedural, estrellas)', pulso: 'Pulso (anillo fractal, aberración, bucle)', arcoiris: 'Arcoíris suave (polar, espectro)', nudo35: 'Nudo (3, 5) con filetes', dado: 'Dado holográfico (3D, holofoil)', celosia: 'Celosía de vidrio (3D, dispersión)', tunel: 'Túnel de cajas (3D, glow volumétrico)', giroide: 'Giroide (3D, seda)',
   hopf: 'Fibración de Hopf', nudo: 'Nudo tórico', laminas: 'Láminas iridiscentes', mosaico: 'Mosaico hexagonal',
   liquido: 'Fusión líquida (fusión, transformación, barrido)', flor: 'Flor de luz (símbolo, máscara, animación)', materiallab: 'Esfera de luz (Material Lab)', bisel: 'Emblema biselado',

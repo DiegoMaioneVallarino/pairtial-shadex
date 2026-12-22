@@ -105,10 +105,19 @@ export interface Repeat {
 
 /** Influence: the layer reads what lies beneath it (the layer below, or the whole scene composited so far)
  *  and lets it drive its own space, time, colour, mask or one shape parameter, pixel by pixel. */
-export type InflSource = 'below' | 'scene';
+export type InflSource = 'below' | 'scene' | 'layer';
 export type InflChannel = 'luz' | 'tono' | 'relieve' | 'cobertura';
 export type InflTarget = 'warp' | 'remap' | 'time' | 'scale' | 'tint' | 'mask' | 'param';
-export interface Influence { source: InflSource; channel: InflChannel; target: InflTarget; param?: string; amount: number }
+/** response curve: how the value read is reshaped before it drives anything */
+export type InflCurve = 'lineal' | 'suave' | 'umbral' | 'pulso' | 'invertida' | 'ondas' | 'escalones';
+export const INFL_CURVES: InflCurve[] = ['lineal', 'suave', 'umbral', 'pulso', 'invertida', 'ondas', 'escalones'];
+export interface Influence {
+  source: InflSource;
+  /** with source 'layer': the id of any layer drawn earlier (beneath this one) */
+  from?: string;
+  channel: InflChannel; target: InflTarget; param?: string; amount: number;
+  curve?: InflCurve;
+}
 export const MAX_INFLUENCES = 2;
 
 /** Chromatic effects: RGB channels sampled at slightly different scales; hue shift per instance (rainbows). */

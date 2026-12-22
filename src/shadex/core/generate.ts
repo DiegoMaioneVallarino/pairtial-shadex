@@ -12,6 +12,8 @@ import { MAX_LIGHTS, clone, newId, type Scene, type Layer, type Light, type Hex,
 import { SHAPES, SHADES } from './primitives';
 import { makeLayer, makeLight, makeGroup, PRESETS, PRESET_LABELS } from './presets';
 import { sceneCost, COST_BUDGET } from './quality';
+import { traitWeight, type Taste } from './taste';
+import { INFL_CURVES, type InflCurve, type InflChannel } from './ir';
 
 export type Archetype = 'orbe' | 'fibras' | 'luz' | 'cosmos' | 'objeto3d' | 'viaje' | 'tejido' | 'crisol' | 'seda' | 'vidrio' | 'volumen' | 'liquido' | 'simbolo' | 'claro';
 export const ARCHETYPES: { id: Archetype; label: string; hint: string }[] = [
@@ -146,7 +148,7 @@ const anim = (r: Rng, min: number, max: number, tempo: number, ease: Ease = r.pi
 export function generate(seed = newSeed(), archetype?: Archetype): Scene {
   const r = rng(seed);
   // "any style" lands on a hybrid a third of the time
-  const kind: Archetype = archetype ?? (r.chance(0.33) ? 'crisol' : r.pick(ARCHETYPES.filter(a => a.id !== 'crisol').map(a => a.id)));
+  const kind: Archetype = archetype ?? (r.chance(0.33 * traitWeight(taste, 'arch:crisol') / (0.67 + 0.33 * traitWeight(taste, 'arch:crisol'))) ? 'crisol' : wpick(r, ARCHETYPES.filter(a => a.id !== 'crisol').map(a => a.id), a => `arch:${a}`));
   if (kind === 'crisol') return crucible(seed);
   const tempo = r.range(0.7, 1.3);
   const aspect = 1.6;
@@ -292,7 +294,9 @@ export function generate(seed = newSeed(), archetype?: Archetype): Scene {
         normals: 0, thick: r.range(0.011, 0.016), iter: r.int(12, 14), fade: r.range(0.71, 0.75), tighten: reading === 2 ? r.range(0, 0.8) : 0,
         shafts: r.chance(0.25) || geoA === 9 ? r.range(0.6, 1.2) : 0, bubbles: geoA === 9 || r.chance(0.1) ? r.range(0.4, 1) : 0,
       },
-      shade: { flow: r.range(0, 0.04), intensity: r.range(1.05, 1.3), base: reading === 0 ? r.range(0.15, 0.35) : 1, mirror: reading === 0 ? 0.9 : reading === 1 ? 0.25 : 0.05, spec: r.range(0.9, 1.4), opacity: 1 },
+      shade: { flow: r.range(0, 0.04), intensity: r.range(1.05, 1.3), base: reading === 0 ? r.range(0.15, 0.35) : 1, mirror: reading === 0 ? 0.9 : reading === 1 ? 0.25 : 0.05, spec: r.range(0.9, 1.4), opacity: 1,
+        // gradation: membranes take Shane's directional channel swap, the rest sometimes burn at the edge
+        ...(r.chance(reading === 1 ? 0.55 : 0.2) ? { grade: r.range(0.35, 0.75), gradeMode: reading === 1 ? 1 : r.pick([0, 1]), gradeAngle: r.range(0, 6.283) } : {}) },
       color: reading === 0 ? { mode: 'cosine', freq: r.range(0.8, 1.3), spread: r.range(0.2, 0.4) } : undefined,
     });
     if (!special) layers.push(trip);
@@ -559,16 +563,38 @@ const fullFrame = (l: Layer) => l.shape.type === 'accum'
   || (l.shape.type === 'field' && (l.shape.params.level ?? 0) < -0.5);
 
 // textures fill the frame and fuse; objects sit on top. Hybrids are built mostly from textures
+/** taste the generator follows (null = neutral). Set by the editor from what the person chooses. */
+let taste: Taste | null = null;
+export function setTaste(t: Taste | null) { taste = t; }
+/** weighted pick by trait */
+function wpick<T>(r: Rng, xs: readonly T[], trait: (x: T) => string): T {
+  const w = xs.map(x => traitWeight(taste, trait(x)));
+  let u = r() * w.reduce((a, v) => a + v, 0);
+  for (let i = 0; i < xs.length; i++) { u -= w[i]; if (u <= 0) return xs[i]; }
+  return xs[xs.length - 1];
+}
+/** weighted shuffle without replacement (Efraimidis–Spirakis): liked traits tend to come first */
+function wshuffle<T>(r: Rng, xs: readonly T[], trait: (x: T) => string): T[] {
+  if (!taste) return shuffle(r, xs);   // neutral: exactly the old order, so seeds keep reproducing
+  return xs.map(x => ({ x, k: Math.pow(Math.max(r(), 1e-9), 1 / traitWeight(taste, trait(x))) })).sort((a, b) => b.k - a.k).map(o => o.x);
+}
+
+/** response curve from its own stream (seeded by what was already drawn), so older seeds still reproduce */
+function curvePick(target: string, amount: number): InflCurve {
+  const rc = rng(`curve:${target}:${amount.toFixed(4)}`);
+  return rc.chance(0.35) ? wpick(rc, INFL_CURVES.slice(1) as InflCurve[], c => `curve:${c}`) : 'lineal';
+}
+
 /** seeded Fisher–Yates: the same seed gives the same order in every JS engine (a random sort comparator does not) */
 function shuffle<T>(r: Rng, xs: readonly T[]): T[] { const a = [...xs]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 const TEXTURES: Archetype[] = ['viaje', 'tejido', 'cosmos', 'fibras', 'liquido', 'seda', 'tejido', 'viaje'];
 const OBJECTS: Archetype[] = ['objeto3d', 'orbe', 'luz', 'vidrio', 'volumen', 'simbolo'];
 
-function randomInfluence(r: Rng, layer: Layer, first: boolean): Influence {
+export function randomInfluence(r: Rng, layer: Layer, first: boolean): Influence {
   const numeric = SHAPES[layer.shape.type].params.filter(d => !d.options && !d.int && d.max > d.min);
   // the first influence is always structural (it reshapes the layer); the second may colour or cut it
   const targets: InflTarget[] = first ? ['warp', 'remap', 'remap', 'time', 'param', 'param'] : ['tint', 'tint', 'mask', 'mask', 'scale', 'warp', 'param'];
-  let target = r.pick(targets);
+  let target = wpick(r, targets, t => `target:${t}`);
   if (target === 'param' && !numeric.length) target = 'warp';
   const sign = r.chance(0.5) ? 1 : -1;
   const amount = {
@@ -577,8 +603,10 @@ function randomInfluence(r: Rng, layer: Layer, first: boolean): Influence {
   }[target];
   return {
     source: first || r.chance(0.65) ? 'below' : 'scene',
-    channel: r.pick(['luz', 'luz', 'tono', 'relieve', 'cobertura'] as const),
+    channel: wpick(r, ['luz', 'luz', 'tono', 'relieve', 'cobertura'] as InflChannel[], c => `channel:${c}`),
     target, param: target === 'param' ? r.pick(numeric).key : undefined, amount: +amount.toFixed(3),
+    // most influences answer linearly; a third get a shaped response (threshold, pulse, waves, steps…)
+    curve: curvePick(target, amount),
   };
 }
 
@@ -609,7 +637,7 @@ function wire(r: Rng, l: Layer, below: Layer[]) {
 export function crucible(seed = newSeed()): Scene {
   const r = rng('crisol:' + seed);
   const nLayers = r.pick([2, 3, 3, 3]);
-  const tex = shuffle(r, TEXTURES), obj = shuffle(r, OBJECTS);
+  const tex = wshuffle(r, TEXTURES, a => `arch:${a}`), obj = wshuffle(r, OBJECTS, a => `arch:${a}`);
   // ground and middle from textures; the top is an object 40% of the time
   const fams = [...new Set([tex[0], tex[1], ...(r.chance(0.4) ? [obj[0]] : []), ...tex.slice(2), ...obj])];
   const sources: Scene[] = [];
@@ -696,6 +724,76 @@ for (const [key, seed, label] of [
   ['crisol3', 'h16s6', 'Crisol · Cristal tallado'],
   ['crisol4', 'h1cw5', 'Crisol · Túnel de membranas'],
 ] as const) {
-  PRESETS[key] = () => ({ ...crucible(seed), name: label });
+  // frozen: neutral taste and linear responses, so the template looks the same for everyone, forever
+  PRESETS[key] = () => {
+    const keep = taste; taste = null;
+    try { const sc = crucible(seed); for (const l of sc.layers) for (const i of l.influences ?? []) delete i.curve; return { ...sc, name: label }; }
+    finally { taste = keep; }
+  };
   PRESET_LABELS[key] = label;
+}
+
+
+/* ---------------------------------------------------------------------------------------------
+ * Evolution: breed two parents. The child takes the ground of one, upper layers from both (with
+ * their wiring), a palette from either or a blend of both, and a little mutation on top.
+ * ------------------------------------------------------------------------------------------- */
+const mixHex = (a: string, b: string, t: number) => {
+  const pa = parseInt(a.slice(1, 7), 16), pb = parseInt(b.slice(1, 7), 16);
+  const ch = (sh: number) => Math.round(((pa >> sh) & 255) * (1 - t) + ((pb >> sh) & 255) * t);
+  return `#${((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, '0')}` as Hex;
+};
+
+export function breed(a: Scene, b: Scene, seed = newSeed(), generation = 1): Scene {
+  const r = rng('cria:' + seed);
+  const [ground, other] = r.chance(0.5) ? [a, b] : [b, a];
+  const anims: Scene['anims'] = {};
+  const idMap = new Map<string, string>();
+  const take = (src: Scene, l: Layer) => { const nl = adopt(src, l, anims); idMap.set(l.id, nl.id); nl.influences = (l.influences ?? []).map(i => ({ ...i })); return nl; };
+  const base = ground.layers.find(l => l.visible) ?? ground.layers[0];
+  const layers: Layer[] = [take(ground, base)];
+  // upper layers from both parents, interleaved, within the budget
+  const pool = shuffle(r, [
+    ...ground.layers.filter(l => l.visible && l !== base).map(l => [ground, l] as const),
+    ...other.layers.filter(l => l.visible).map(l => [other, l] as const),
+  ]);
+  let budget = COST_BUDGET - cost(layers[0]);
+  const want = r.pick([1, 2, 2, 3]);
+  for (const [src, l] of pool) {
+    if (layers.length > want) break;
+    if (cost(l) > budget) continue;
+    budget -= cost(l);
+    layers.push(take(src, l));
+  }
+  // rewire: sources that pointed at layers the child does not have read the layer below instead; some mutate
+  layers.forEach((l, i) => {
+    if (i === 0) { l.influences = []; return; }
+    l.influences = (l.influences ?? []).map((inf, k) => {
+      if (r.chance(0.2)) return randomInfluence(r, l, k === 0);
+      const from = inf.from ? idMap.get(inf.from) : undefined;
+      const ok = from && layers.slice(0, i).some(x => x.id === from);
+      return { ...inf, from: ok ? from : undefined, source: inf.source === 'layer' && !ok ? 'below' : inf.source, amount: +(inf.amount * (0.8 + r() * 0.4)).toFixed(3) };
+    });
+    if (!l.influences.length) l.influences = [randomInfluence(r, l, true)];
+  });
+  // colour: one parent's, the other's, or both blended
+  const pa = a.layers[0]?.shade.palette, pb = b.layers[0]?.shade.palette;
+  const roll = r();
+  if (pa && pb && roll < 0.25) { const blend = pa.map((c, i) => mixHex(c, pb[i] ?? c, 0.5)) as Layer['shade']['palette']; for (const l of layers) if (r.chance(0.7)) l.shade.palette = [...blend] as Layer['shade']['palette']; }
+  else if (roll < 0.5) { const pal = r.pick(layers).shade.palette; for (const l of layers) if (r.chance(0.6)) l.shade.palette = [...pal] as Layer['shade']['palette']; }
+  const child: Scene = {
+    ...clone(ground), layers, anims, groups: [],
+    lights: [...(ground.lights ?? []), ...(other.lights ?? [])].slice(0, Math.min(MAX_LIGHTS, 4)).map(l => ({ ...l, id: newId() })),
+    name: `Generación ${generation} · ${seed}`,
+    meta: { ...(ground.meta ?? {}), archetype: 'crisol', seed },
+  } as Scene;
+  // a little mutation on top, unless it pushes the child past the budget (e.g. waking an expensive extra)
+  const mutated = mutate(child, seed, 0.12);
+  const out = sceneCost(mutated) <= COST_BUDGET * 1.1 ? mutated : child;
+  while (out.layers.length > 1 && sceneCost(out) > COST_BUDGET * 1.1) {
+    const gone = out.layers.pop()!;
+    for (const l of out.layers) l.influences = (l.influences ?? []).map(i => i.from === gone.id ? { ...i, from: undefined, source: 'below' as const } : i);
+  }
+  out.name = `Generación ${generation} · ${seed}`;
+  return out;
 }

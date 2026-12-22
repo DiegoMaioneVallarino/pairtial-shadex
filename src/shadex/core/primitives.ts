@@ -344,6 +344,9 @@ export const SHADES: Record<ShadeType, PrimitiveDef> = {
       p('base', 'Color de paleta', 0, 2, 0.2, 0.01, { safe: [0.1, 0.4] }),
       p('mirror', 'Reflejo de espejo', 0, 1.5, 0.9, 0.01, { safe: [0.6, 1] }),
       p('spec', 'Brillo especular', 0, 3, 1.2, 0.01, { safe: [0.8, 1.6] }),
+      p('grade', 'Gradación', 0, 1, 0, 0.01, { safe: [0, 0.7], group: 'Gradación' }),
+      p('gradeMode', 'Tipo de gradación', 0, 1, 0, 1, { int: true, options: ['Borde de fuego', 'Por dirección (Lattice)'], group: 'Gradación' }),
+      p('gradeAngle', 'Dirección', 0, 6.283, 1.57, 0.01, { angle: true, group: 'Gradación' }),
       p('opacity', 'Opacidad', 0, 1, 1, 0.01, { safe: [1, 1] }),
     ],
   },
@@ -529,6 +532,17 @@ float sx_PM=0., sx_PF=1., sx_PS=.33;
 // composited so far, and this layer's palette offset / per-parameter modulation
 vec4 sx_IN=vec4(0.); vec3 sx_INN=vec3(0.,0.,1.); float sx_INT=0.; vec3 sx_COL=vec3(0.);
 vec3 sx_HN=vec3(0.,0.,1.); float sx_HT=0.; float sx_TOFF=0., sx_IV0=0., sx_IV1=0.;
+// response curves for influences: 0 linear · 1 smooth · 2 threshold · 3 pulse · 4 inverted · 5 waves · 6 steps
+float sx_curve(float v,float m){
+  if(m<.5) return v;
+  float c=clamp(v,0.,1.);
+  if(m<1.5) return c*c*(3.-2.*c);
+  if(m<2.5) return smoothstep(.42,.58,c);
+  if(m<3.5) return sin(c*PI);
+  if(m<4.5) return 1.-c;
+  if(m<5.5) return .5+.5*sin(v*TAU*3.);
+  return floor(min(c,.999)*4.)/3.;
+}
 vec3 sx_pal(vec3 a,vec3 b,vec3 c,float t){
   t+=sx_TOFF;
   if(sx_PM>.5){
@@ -1530,7 +1544,7 @@ vec4 shadeGlass(Hit h,vec2 wp,vec2 cw,vec3 pa,vec3 pb,vec3 pc,float t,float flow
   return vec4(c,a);
 }`,
   emit: /* glsl */ `
-vec4 shadeEmit(Hit h,vec2 wp,vec2 cw,vec3 pa,vec3 pb,vec3 pc,float t,float flow,float intensity,float base,float mirror,float spec,float opacity){
+vec4 shadeEmit(Hit h,vec2 wp,vec2 cw,vec3 pa,vec3 pb,vec3 pc,float t,float flow,float intensity,float base,float mirror,float spec,float grade,float gmode,float gang,float opacity){
   bool acc=h.w<0.;                                   // accumulated light from Viaje fractal
   float I=acc?h.m:h.cov*h.m;
   float bw=acc?h.g.y:1.;
@@ -1538,6 +1552,19 @@ vec4 shadeEmit(Hit h,vec2 wp,vec2 cw,vec3 pa,vec3 pb,vec3 pc,float t,float flow,
   vec3 env=mix(pb,pc,.5+.5*h.n.y);                   // fake environment: lower colour → highlight colour
   vec3 c=I*intensity*(base*bw*sx_pal(pa,pb,pc,h.t+t*flow)+mirror*env+vec3(sp*spec));
   vec3 e2=exp(-2.*c); c=(1.-e2)/(1.+e2);             // tanh: the accumulation can reach any brightness
+  if(grade>0.){
+    if(gmode<.5){                                    // fiery edge: dim light burns red, bright light goes gold and white
+      float L=max(c.r,max(c.g,c.b));
+      vec3 fire=clamp(vec3(L*1.5,L*L*1.3,L*L*L*L*1.1),0.,1.)*mix(vec3(1.),.5+pc,.3);
+      c=mix(c,fire,grade);
+    }else{                                           // gradation by direction (Shane's lattice): channels swap across the view
+      vec2 gd=vec2(cos(gang),sin(gang));
+      float k=smoothstep(-.9,.9,dot(wp*.7+h.n.xy*.6,gd));
+      float L=dot(c,vec3(.3,.59,.11));
+      vec3 tone=mix(vec3(1.1,.56,.24),vec3(.3,.62,1.12),k)*L*1.7;    // warm on one side, cold on the other, even on grey light
+      c=mix(c,mix(mix(c.zyx,c.yxz,k),tone,.65),grade*.85);
+    }
+  }
   float a=clamp(max(c.r,max(c.g,c.b))*1.25,0.,1.)*opacity;
   return vec4(c*opacity,a);
 }`,

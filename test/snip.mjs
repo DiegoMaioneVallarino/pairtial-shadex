@@ -1,0 +1,12 @@
+import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
+import fs from 'fs';
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
+const pg = await b.newPage({ viewport: { width: 1440, height: 900 } });
+await pg.goto('file:///home/claude/shadex/dist/shadex-editor.html'); await pg.waitForTimeout(1000);
+await pg.click('.sx-btn--primary'); await pg.click('.sx-tab >> text=Página con varias piezas');
+const snip = (await pg.inputValue('.sx-code')).replace('src="/shadex-page.js"', 'src="shadex-page.js"');
+fs.writeFileSync('out/snip.html', `<!doctype html><body style="margin:0;padding:30px;background:#eee;width:700px">${snip}</body>`);
+const p2 = await b.newPage({ viewport: { width: 760, height: 560 } }); const errs=[]; p2.on('pageerror', e => errs.push(e.message)); p2.on('console', m => { if (m.type()==='error') errs.push(m.text()); });
+await p2.goto('file:///home/claude/shadex/out/snip.html'); await p2.waitForTimeout(2000);
+console.log('live:', await p2.evaluate(() => document.querySelector('[data-shadex]').classList.contains('shadex-live')), errs.join('\n') || 'NO ERRORS');
+await p2.screenshot({ path: 'out/snip.png' }); await b.close();

@@ -9,7 +9,7 @@
  * Coordinate chain for a layer:  world ─(symbol instance)→ symbol space ─(layer transform)→ layer space
  *                                  ─(deform: twist/bend/wave/pinch)→ ─(organic warp)→ shape
  */
-import { MAX_INSTANCES, MAX_LIGHTS, MAX_REPEAT, MAX_SHEETS, MAX_INFLUENCES, EASES, type Scene, type Layer, type Influence, type Anim, type Ease } from './ir';
+import { INFL_CURVES, MAX_INSTANCES, MAX_LIGHTS, MAX_REPEAT, MAX_SHEETS, MAX_INFLUENCES, EASES, type Scene, type Layer, type Influence, type Anim, type Ease } from './ir';
 import { SHAPES, SHADES, GLSL_COMMON, GLSL_SHAPES, GLSL_SHADES, GLSL_PERIM, PERIM_FN, SHAPE_FN, SHADE_FN } from './primitives';
 
 export type Vec3 = [number, number, number];
@@ -83,7 +83,7 @@ export const animValue = (a: Anim, t: number) =>
 const stacked = (l: Layer) => !!l.stack && (l.stack.count > 1 || l.stack.irid > 0);
 const chromatic = (l: Layer) => (l.chroma?.amount ?? 0) > 0;
 const infls = (l: Layer) => (l.influences ?? []).slice(0, MAX_INFLUENCES);
-const inflKey = (l: Layer) => infls(l).map(i => `${i.source[0]}${i.channel[0]}${i.target[0]}${i.target === 'param' ? ':' + (i.param ?? '') : ''}`).join(',');
+const inflKey = (l: Layer) => infls(l).map(i => `${i.source[0]}${i.source === 'layer' ? '@' + (i.from ?? '') : ''}${i.channel[0]}${i.target[0]}${i.curve && i.curve !== 'lineal' ? '~' + i.curve : ''}${i.target === 'param' ? ':' + (i.param ?? '') : ''}`).join(',');
 
 /** Anything that changes the shape of the program. Values are not part of it. */
 export function structureKey(s: Scene): string {
@@ -275,6 +275,8 @@ ${callEach(lightIdx, 'acc+=vec3(pos*I,I);')}
     if (l.fusion?.with && l.fusion.with !== l.id) hitSources.add(l.fusion.with);
   }
   const hitFns: string[] = [];
+  // layers some other layer reads directly: they publish what they drew into indexed slots
+  const readByLayer = new Set(scene.layers.flatMap(l => (l.visible ? infls(l) : []).filter(i => i.source === 'layer' && i.from).map(i => i.from as string)));
   scene.layers.forEach((layer, idx) => {
     if (!hitSources.has(layer.id)) return;
     const sp = layerSpace(layer, idx, 'u_k');
@@ -388,15 +390,27 @@ ${sp.code}
       : '';
     // ---- influences: read what lies beneath and drive this layer with it
     const IF = infls(layer);
-    const ivExpr = (i: Influence) => {
-      const src = i.source === 'scene' ? 'vec4(sx_COL,1.)' : 'sx_IN';
+    // any layer drawn earlier can be read; one that is not (missing, or above this one) falls back to the layer below
+    const fromIdx = (i: Influence) => {
+      if (i.source !== 'layer' || !i.from) return -1;
+      const j = scene.layers.findIndex(x => x.id === i.from);
+      return j >= 0 && j < idx && scene.layers[j].visible ? j : -1;
+    };
+    const ivRaw = (i: Influence) => {
+      const j = fromIdx(i);
+      const src = i.source === 'scene' ? 'vec4(sx_COL,1.)' : j >= 0 ? `sx_LO[${j}]` : 'sx_IN';
       switch (i.channel) {
         case 'cobertura': return `clamp(${src}.a,0.,1.)`;
-        case 'tono': return i.source === 'scene' ? 'fract(atan(sx_COL.g-sx_COL.b,sx_COL.r-sx_COL.g)/TAU+.5)' : 'sx_INT';
-        case 'relieve': return 'length(sx_INN.xy)';
+        case 'tono': return i.source === 'scene' ? 'fract(atan(sx_COL.g-sx_COL.b,sx_COL.r-sx_COL.g)/TAU+.5)' : j >= 0 ? `sx_LT[${j}]` : 'sx_INT';
+        case 'relieve': return j >= 0 ? `length(sx_LN[${j}].xy)` : 'length(sx_INN.xy)';
         default: return `dot(${src}.rgb,vec3(.3,.59,.11))`;
       }
     };
+    const ivExpr = (i: Influence) => {
+      const m = Math.max(0, INFL_CURVES.indexOf(i.curve ?? 'lineal'));
+      return m ? `sx_curve(${ivRaw(i)},${m}.)` : ivRaw(i);
+    };
+    const nrmOf = (i: Influence) => { const j = fromIdx(i); return j >= 0 ? `sx_LN[${j}].xy` : 'sx_INN.xy'; };
     const inflPre: string[] = [], inflPost: string[] = [], inflEnd: string[] = [];
     IF.forEach((inf, k) => {
       const A = f(u(`if${k}`), s => L(s).influences?.[k]?.amount ?? 0, `${id}.infl${k}.amount`);
@@ -407,10 +421,11 @@ ${sp.code}
         case 'tint': inflPre.push(`sx_TOFF+=iv${k}*ia${k};`); break;
         case 'param': inflPre.push(`sx_IV${k}=iv${k}*ia${k};`); break;
         case 'warp': inflPost.push(inf.channel === 'relieve'
-          ? `p+=sx_rot(-R)*sx_INN.xy*ia${k}*.15;`
+          ? `p+=sx_rot(-R)*${nrmOf(inf)}*ia${k}*.15;`
           : `p+=vec2(cos(iv${k}*TAU*2.),sin(iv${k}*TAU*2.))*iv${k}*ia${k}*.15;`); break;
         // remap: what is beneath becomes this layer's coordinates (brightness → x, tone → y): new patterns
-        case 'remap': inflPost.push(`p=mix(p,p+(vec2(iv${k},${inf.channel === 'tono' ? 'dot(sx_IN.rgb,vec3(.3,.59,.11))' : 'sx_INT'})-.5)*2.,clamp(abs(ia${k}),0.,2.))*(ia${k}<0.?vec2(-1.,1.):vec2(1.));`); break;
+        case 'remap': { const j = fromIdx(inf); const lum = j >= 0 ? `dot(sx_LO[${j}].rgb,vec3(.3,.59,.11))` : 'dot(sx_IN.rgb,vec3(.3,.59,.11))', tone = j >= 0 ? `sx_LT[${j}]` : 'sx_INT';
+          inflPost.push(`p=mix(p,p+(vec2(iv${k},${inf.channel === 'tono' ? lum : tone})-.5)*2.,clamp(abs(ia${k}),0.,2.))*(ia${k}<0.?vec2(-1.,1.):vec2(1.));`); break; }
         case 'mask': inflEnd.push(`acc*=ia${k}>=0.?mix(1.,clamp(iv${k},0.,1.),ia${k}):mix(1.,1.-clamp(iv${k},0.,1.),-ia${k});`); break;
       }
     });
@@ -442,6 +457,7 @@ vec4 sx_layerC${idx}(vec2 wp,float t,float px,vec2 go,float gr,float gs){
       fn = `sx_layerC${idx}`;
     }
     const op = f(u('op'), s => L(s).opacity, `${id}.opacity`);
+    const publish = readByLayer.has(layer.id) ? ` sx_LO[${idx}]=L; sx_LN[${idx}]=sx_HN; sx_LT[${idx}]=sx_HT;` : '';
     const blend = {
       normal: `col=col*(1.-L.a*${op})+L.rgb*${op};`,
       add: `col+=L.rgb*${op};`,
@@ -449,7 +465,7 @@ vec4 sx_layerC${idx}(vec2 wp,float t,float px,vec2 go,float gr,float gs){
       multiply: `col=mix(col,col*(L.rgb/max(L.a,1e-4)),clamp(L.a*${op},0.,1.));`,
     }[layer.blend];
     if (!stacked(layer)) {
-      layerCall.set(layer.id, (go, gr, gs) => `{ vec4 L=${fn}(p,t,px,${go},${gr},${gs}); ${blend} sx_IN=L; sx_INN=sx_HN; sx_INT=sx_HT; sx_COL=col; }`);
+      layerCall.set(layer.id, (go, gr, gs) => `{ vec4 L=${fn}(p,t,px,${go},${gr},${gs}); ${blend} sx_IN=L; sx_INN=sx_HN; sx_INT=sx_HT; sx_COL=col;${publish} }`);
     } else {
       // stack of glow sheets, drawn back to front; the front sheet (0) is the layer itself
       const ST = (k: keyof Layer['stack']) => f(u(`st${k}`), s => L(s).stack[k], `${id}.stack.${k}`);
@@ -462,7 +478,7 @@ vec4 sx_layerC${idx}(vec2 wp,float t,float px,vec2 go,float gr,float gs){
     if(ir>0.) L.rgb=mix(L.rgb,L.rgb*sx_film(dot(p,vec2(.8,.45))*${ST('iridScale')}*.25+fs*.17+t*${ST('iridSpeed')})*1.9,ir);
     L*=pow(${ST('fade')},fs);
     ${blend}
-    sx_IN=L; sx_INN=sx_HN; sx_INT=sx_HT; sx_COL=col;
+    sx_IN=L; sx_INN=sx_HN; sx_INT=sx_HT; sx_COL=col;${publish}
   }`);
     }
   });
@@ -533,6 +549,7 @@ vec3 sx_finish(vec3 c,vec2 fc){
 ${decls}
 float sx_T; // scene time, drives ping-pong animations
 ${GLSL_COMMON}
+${readByLayer.size ? `vec4 sx_LO[${scene.layers.length}]; vec3 sx_LN[${scene.layers.length}]; float sx_LT[${scene.layers.length}];` : ''}
 ${background}
 ${lights}
 ${[...shapeTypes].map(t => GLSL_SHAPES[t]).join('\n')}
@@ -547,6 +564,7 @@ void mainImage(out vec4 fragColor,in vec2 fragCoord){
   sx_T=t;
   float px=1.25/iResolution.y;
   vec3 col=sx_background(p,t);
+${readByLayer.size ? `  for(int k=0;k<${scene.layers.length};k++){ sx_LO[k]=vec4(0.); sx_LN[k]=vec3(0.,0.,1.); sx_LT[k]=0.; }` : ''}
 ${calls.join('\n')}
   fragColor=vec4(sx_finish(col,fragCoord),1.);
 }

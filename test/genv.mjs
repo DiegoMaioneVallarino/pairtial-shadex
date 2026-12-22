@@ -1,0 +1,13 @@
+import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
+import fs from 'fs';
+const [mode, out] = process.argv.slice(2);
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
+const pg = await b.newPage(); await pg.goto('file:///home/claude/shadex/out/gen.html');
+const archs = ['viaje','objeto3d','cosmos','fibras','orbe','luz','seda','vidrio','volumen','liquido','simbolo','claro'];
+let res;
+if (mode === 'viaje' || mode === 'tejido' || mode === 'crisol' || mode === 'breed') res = await pg.evaluate(m => window.genSheet(Array.from({length: 12}, (_, i) => 'h' + (i * 7919 + 13).toString(36)), [m]), mode);
+else if (mode === 'mut') res = await pg.evaluate(() => window.genSheet(['a1','m1','m2','m3','m4','m5','m6','m7','m8'], ['volumen'], 'k3x9'));
+else res = await pg.evaluate(a => window.genSheet(Array.from({length: 28}, (_, i) => 's' + (i * 7919).toString(36)), a), archs);
+const errs = res.filter(x => x.err); console.log('scenes', res.length, 'errors', errs.length, errs.map(e => e.name + ': ' + e.err).join('\n'));
+fs.writeFileSync(out, JSON.stringify(res.map(x => ({ n: x.name, u: x.url }))));
+await b.close();

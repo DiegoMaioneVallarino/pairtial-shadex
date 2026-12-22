@@ -237,6 +237,12 @@ Reglas que conviene respetar (el generador ya las aplica):
 **Emisión** (`emit`) es el material que lee luz acumulada:
 - Mezcla el color de paleta (`base`) y un entorno falso que va del color medio al de luz (`mirror`).
 - Añade el brillo especular (`spec`) y comprime con tanh.
+- **Gradación** (`grade`, `gradeMode`, `gradeAngle`), después de comprimir:
+  - **Borde de fuego**: la luz tenue arde en rojo y la intensa pasa a oro y blanco.
+  - **Por dirección (Lattice)**: como en las celosías de Shane, los canales se intercambian a lo largo de la vista
+    y un tono cálido pasa a frío en la dirección elegida, incluso sobre luz gris.
+  - Plantillas: **Celosía graduada** y **Espejo de fuego**. El generador la aplica a la mitad de las membranas y
+    a una de cada cinco del resto.
 
 Las escenas guardadas con el formato anterior (`kind` 0–3) se migran solas a su combinación equivalente.
 
@@ -277,7 +283,9 @@ incluye ahora vuelos, pasillos, cubos y bloques.
 Las capas ya no solo se apilan: cada una puede **leer lo que hay debajo** y usarlo píxel a píxel.
 Admite hasta dos influencias por capa (`layer.influences`).
 
-- **Lee** (`source`): `below`, la capa justo debajo, o `scene`, toda la escena compuesta hasta ese punto.
+- **Lee** (`source`): `below`, la capa justo debajo; `scene`, toda la escena compuesta hasta ese punto; o
+  `layer` con `from: <id>`, **cualquier capa anterior** (no solo la de debajo). Si esa capa desaparece o queda
+  encima, la influencia vuelve a leer la de debajo.
 - **Su** (`channel`): `luz` (brillo), `tono` (coordenada de paleta), `relieve` (inclinación de su normal) o
   `cobertura` (dónde hay forma).
 - **Y la usa para** (`target`):
@@ -290,7 +298,15 @@ Admite hasta dos influencias por capa (`layer.influences`).
   - `mask`: recortarse. Con cantidad negativa, invertido.
   - `param`: modular cualquier parámetro de la forma. Por ejemplo, la torsión del accidente según el relieve de
     un Voronoi.
+- **Respuesta** (`curve`): cómo se traduce lo leído antes de usarlo. `lineal` (por defecto), `suave`, `umbral`
+  (corte limpio), `pulso` (solo los valores medios), `invertida`, `ondas` (tres bandas) o `escalones` (cuatro
+  niveles). La misma conexión con otra respuesta da otra imagen.
 - `amount` es animable, como cualquier otro valor.
+
+**Grafo de influencias** (botón en el panel de capas): las capas como nodos, en orden de dibujo, y las
+influencias como arcos con su etiqueta. Arrastra desde la salida de una capa hasta otra superior para
+conectarlas. Pulsa un arco para editarlo debajo del grafo. «Conexión al azar» y «Recablear todo» sortean el
+cableado.
 
 **Crisol** (estilo del generador, y un tercio de las veces en "Cualquier estilo") construye híbridos:
 - Toma la capa principal de escenas generadas en familias distintas: el suelo y la capa media salen de texturas
@@ -309,7 +325,34 @@ En Explorar, las propuestas que salen planas, quemadas o con grano (contraste, e
 medidos en la miniatura) se descartan y se regeneran solas, hasta tres veces.
 
 Plantillas de ejemplo: **Crisol · Escamas en marea**, **Corredor de bloques**, **Cristal tallado** y **Túnel de
-membranas**. La semilla las reproduce exactas.
+membranas**. La semilla las reproduce exactas: se generan siempre sin gusto aplicado y con respuestas lineales.
+
+## Evolución, gusto y novedad
+
+Explorar deja de ser un sorteo y pasa a ser un proceso que aprende.
+
+- **Criar** (`breed(a, b, seed, generation)`): marca dos propuestas como «Padre» y pulsa «Criar 6 hijos».
+  - Cada hijo toma el suelo de un progenitor y capas superiores de ambos, con su cableado, dentro del
+    presupuesto de coste. Las influencias que apuntaban a capas que el hijo no heredó pasan a leer la de debajo.
+  - Un 20 % de las conexiones se resortea.
+  - El color sale de un progenitor, del otro o de la mezcla de ambos.
+  - Encima va una mutación leve, que se descarta si encarece la escena por encima del presupuesto.
+  - Los hijos pueden volver a ser padres. El contador muestra la generación.
+- **Gusto** (`core/taste.ts`): cada escena se reduce a rasgos: estilo, formas, materiales, lectura y geometría
+  del viaje, motivo del tejido, destinos, canales y respuestas de las influencias, mezclas y tono de la
+  paleta.
+  - Usar suma +2, guardar (♥) +3, elegir como padre +1,5, y variar o cruzar +1. Las demás propuestas de esa
+    tanda bajan −0,25.
+  - Las puntuaciones decaen poco a poco. El generador elige con pesos `exp(puntuación·0,42)`: arquetipo,
+    orden de familias en Crisol, destino, canal y respuesta. Lo que te gusta sale más, pero nada desaparece.
+  - Con «Según mi gusto» activado, la misma semilla puede dar otra escena. Desactívalo para reproducir
+    semillas exactas.
+  - «Olvidar» borra lo aprendido. Se guarda en este navegador (`shadex:taste:v1`).
+- **Buscar lo nuevo**: cada miniatura se resume en una huella de 48 números (rejilla de brillo 8×5, seis
+  tonos ponderados por saturación, saturación y luz medias).
+  - Por cada hueco se prueban dos candidatas y se muestra la que más dista, de media, de las cinco más
+    parecidas ya vistas.
+  - El archivo guarda las últimas 400 huellas (`shadex:seen:v1`).
 
 ## Calidad y rendimiento
 

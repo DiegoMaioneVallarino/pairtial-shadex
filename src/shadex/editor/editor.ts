@@ -2,13 +2,14 @@
  * Shadex Editor — framework-free so it can be mounted anywhere (React wrapper, plain page).
  * The editor only ever touches the IR; the renderer reads the IR every frame.
  */
-import { clone, newId, MAX_LIGHTS, MAX_REPEAT, MAX_SHEETS, type Ease, type Repeat, type Fusion, type Scene, type Layer, type Light, type Group, type ShapeType, type ShadeType, type BlendMode, type Hex, type Influence, type InflSource, type InflChannel, type InflTarget, MAX_INFLUENCES } from '../core/ir';
+import { clone, newId, MAX_LIGHTS, MAX_REPEAT, MAX_SHEETS, type Ease, type Repeat, type Fusion, type Scene, type Layer, type Light, type Group, type ShapeType, type ShadeType, type BlendMode, type Hex, type Influence, type InflChannel, type InflTarget, type InflCurve, INFL_CURVES, MAX_INFLUENCES } from '../core/ir';
 import { SHAPES, SHADES, defaults, type ParamDef } from '../core/primitives';
 import { PRESETS, PRESET_LABELS, makeLayer, makeLight, makeGroup } from '../core/presets';
 import { ShadexRenderer } from '../core/runtime';
 import { animValue } from '../core/compiler';
 import { toEmbed, toJSON, toShadertoy, encodeScene, decodeScene, validateScene } from '../core/export';
-import { generate, mutate, cross, newSeed, ARCHETYPES, type Archetype } from '../core/generate';
+import { generate, mutate, cross, breed, setTaste, newSeed, rng, randomInfluence, ARCHETYPES, type Archetype } from '../core/generate';
+import { emptyTaste, learn, topTraits, traitLabel, fingerprint, novelty, type Taste } from '../core/taste';
 import { applyQuality, sceneCost, COST_BUDGET, TIERS, TIER_LABEL, type Tier } from '../core/quality';
 import { runBench } from './bench';
 import { detectStore, saveFile, type LibraryStore, type LibraryItem } from './library';
@@ -77,6 +78,7 @@ const ICON = {
 };
 const icon = (k: keyof typeof ICON, cls = '') => { const s = h('span', { class: `sx-ico ${cls}` }); s.innerHTML = ICON[k]; return s; };
 
+const CURVE_LABEL: Record<InflCurve, string> = { lineal: 'Lineal', suave: 'Suave', umbral: 'Umbral (todo o nada)', pulso: 'Pulso (máximo en medios)', invertida: 'Invertida', ondas: 'Ondas (repite)', escalones: 'Escalones' };
 const EASE_LABELS: [Ease, string][] = [['apple', 'Apple (lento–rápido–lento)'], ['smooth', 'Suave'], ['spring', 'Resorte (rebasa y se asienta)'], ['bounce', 'Rebote'], ['outQuart', 'Frenada (sale rápido, llega suave)'], ['outExpo', 'Disparo (explota y se frena)'], ['linear', 'Lineal']];
 const BLENDS: [BlendMode, string][] = [['normal', 'Normal'], ['add', 'Sumar luz'], ['screen', 'Trama'], ['multiply', 'Multiplicar']];
 const ASPECTS: [number, string][] = [[1.9, 'Tarjeta ancha'], [1.35, 'Tarjeta alta'], [16 / 9, 'Hero 16:9'], [1.6, 'Panorámica'], [1, 'Cuadrado'], [9 / 16, 'Móvil 9:16']];
@@ -142,7 +144,14 @@ export class ShadexEditor {
   private libCache = new Map<string, LibraryItem>();
   private thumbCanvas: HTMLCanvasElement | null = null;
   private thumbR: ShadexRenderer | null = null;
-  private explore: { scenes: Scene[]; thumbs: string[]; arch: Archetype | 'any'; strength: number } = { scenes: [], thumbs: [], arch: 'any', strength: 0.3 };
+  private explore: { scenes: Scene[]; thumbs: string[]; arch: Archetype | 'any'; strength: number; parents: Scene[]; generation: number; useTaste: boolean; novel: boolean } =
+    { scenes: [], thumbs: [], arch: 'any', strength: 0.3, parents: [], generation: 0, useTaste: true, novel: false };
+  /** what the person keeps choosing (persists in this browser) */
+  private taste: Taste = (() => { try { const t = JSON.parse(localStorage.getItem('shadex:taste:v1') ?? 'null'); if (t && t.v === 1 && t.scores) return t as Taste; } catch { /* storage off */ } return emptyTaste(); })();
+  /** fingerprints of what has already been shown, for novelty search */
+  private seen: number[][] = (() => { try { const a = JSON.parse(localStorage.getItem('shadex:seen:v1') ?? '[]'); if (Array.isArray(a)) return a.filter(x => Array.isArray(x)); } catch { /* storage off */ } return []; })();
+  private saveTaste() { try { localStorage.setItem('shadex:taste:v1', JSON.stringify(this.taste)); localStorage.setItem('shadex:seen:v1', JSON.stringify(this.seen.slice(-400).map(v => v.map(x => +x.toFixed(3))))); } catch { /* storage off */ } }
+  private like(sc: Scene, signal: number) { learn(this.taste, sc, signal); this.saveTaste(); }
 
   constructor(host: HTMLElement, private opts: EditorOptions = {}) {
     this.scene = opts.scene ?? this.initialScene();
@@ -317,6 +326,7 @@ export class ShadexEditor {
     const left = h('aside', { class: 'sx-panel sx-panel--left' },
       h('div', { class: 'sx-panel__title' }, 'Capas'),
       h('div', { class: 'sx-add' }, addBtn, addMenu),
+      h('button', { class: 'sx-btn sx-btn--sm sx-graphbtn', title: 'Ver y conectar cómo se influyen las capas', onclick: () => this.openGraph() }, icon('wand'), h('span', {}, 'Grafo de influencias')),
       this.layersEl);
 
     this.canvas = h('canvas', { class: 'sx-canvas' });
@@ -812,22 +822,32 @@ export class ShadexEditor {
       const row = h('div', { class: 'sx-infl' },
         h('div', { class: 'sx-subhead' }, `Influencia ${k + 1}`,
           h('button', { class: 'sx-iconbtn', title: 'Quitar influencia', onclick: () => { this.record(); list.splice(k, 1); for (const key of Object.keys(this.scene.anims)) if (key.startsWith(`${l.id}.infl`)) delete this.scene.anims[key]; this.changed(); this.renderInspector(); } }, icon('trash'))),
-        this.select<InflSource>('Lee', [['below', 'La capa de abajo'], ['scene', 'Toda la escena debajo']], () => inf.source, v => { inf.source = v; }),
+        this.select<string>('Lee', this.sourceOptions(l), () => inf.source === 'layer' && inf.from ? `layer:${inf.from}` : inf.source,
+          v => { if (v.startsWith('layer:')) { inf.source = 'layer'; inf.from = v.slice(6); } else { inf.source = v as 'below' | 'scene'; delete inf.from; } }),
         this.select<InflChannel>('Su', [['luz', 'Luz (brillo)'], ['tono', 'Tono (color de paleta)'], ['relieve', 'Relieve (inclinación)'], ['cobertura', 'Cobertura (dónde hay forma)']], () => inf.channel, v => { inf.channel = v; }),
         this.select<InflTarget>('Y la usa para', [['warp', 'Desplazar el espacio'], ['remap', 'Remapear coordenadas (patrones nuevos)'], ['time', 'Adelantar o retrasar el tiempo'], ['scale', 'Escalar'], ['tint', 'Desplazar la paleta'], ['mask', 'Recortar (máscara)'], ['param', 'Modular un parámetro']],
           () => inf.target, v => { inf.target = v; if (v === 'param' && !inf.param) inf.param = numeric[0]?.key; this.renderInspector(); }),
         inf.target === 'param' && numeric.length
           ? this.select<string>('Parámetro', numeric.map(d => [d.key, d.label] as [string, string]), () => inf.param ?? numeric[0].key, v => { inf.param = v; })
           : null,
+        this.select<InflCurve>('Respuesta', INFL_CURVES.map(c => [c, CURVE_LABEL[c]] as [InflCurve, string]), () => inf.curve ?? 'lineal', v => { inf.curve = v; }),
         this.slider({ label: 'Cantidad', min: -4, max: 4, step: 0.01, default: 1 }, () => inf.amount, v => { inf.amount = v; }, `${l.id}.infl${k}.amount`));
       return row;
     });
     const add = list.length < MAX_INFLUENCES
       ? h('button', { class: 'sx-btn sx-btn--sm', onclick: () => { this.record(); list.push({ source: 'below', channel: 'luz', target: 'warp', amount: 1.5 } as Influence); this.changed(); this.renderInspector(); } }, icon('plus'), h('span', {}, 'Añadir influencia'))
       : null;
+    const graphBtn = h('button', { class: 'sx-btn sx-btn--sm', onclick: () => this.openGraph() }, icon('wand'), h('span', {}, 'Ver el grafo'));
     return this.section('Influencias', list.length > 0, null,
       h('p', { class: 'sx-hintline' }, 'La capa lee lo que hay debajo (la capa anterior o toda la escena) y lo usa, píxel a píxel, para deformarse, cambiar su tiempo, su color, recortarse o modular un parámetro. Es lo que hace que capas de familias distintas se fundan en algo nuevo.'),
-      ...rows, add);
+      ...rows, h('div', { class: 'sx-row-btns' }, add, graphBtn));
+  }
+
+  /** what an influence on layer l can read: the layer below, the whole scene, or any visible layer beneath it */
+  private sourceOptions(l: Layer): [string, string][] {
+    const i = this.scene.layers.indexOf(l);
+    const below = this.scene.layers.slice(0, Math.max(0, i)).filter(x => x.visible).reverse();
+    return [['below', 'La capa de abajo'], ['scene', 'Toda la escena debajo'], ...below.map(x => [`layer:${x.id}`, `Capa: ${x.name}`] as [string, string])];
   }
 
   private select<T extends string>(label: string, options: [T, string][], get: () => T, set: (v: T) => void) {
@@ -1167,6 +1187,128 @@ export class ShadexEditor {
     return close;
   }
 
+  /* influence graph ----------------------------------------------------------------------- */
+  private openGraph(sel?: { layer: string; k: number }) {
+    const box = h('div', { class: 'sx-graph' });
+    const side = h('div', { class: 'sx-graph__side' });
+    let selected = sel ?? null;
+    const TL: Record<InflTarget, string> = { warp: 'desplaza', remap: 'remapea', time: 'tiempo', scale: 'escala', tint: 'paleta', mask: 'recorta', param: 'parámetro' };
+    const CL: Record<InflChannel, string> = { luz: 'luz', tono: 'tono', relieve: 'relieve', cobertura: 'cobertura' };
+    const COL: Record<InflTarget, string> = { warp: '#5ec8ff', remap: '#ff7ad1', time: '#ffd166', scale: '#9dff8a', tint: '#c79bff', mask: '#ff8a5e', param: '#7df3e1' };
+    const draw = () => {
+      const layers = this.scene.layers;
+      const W = 760, H = 400, n = layers.length;
+      const pos = new Map<string, { x: number; y: number }>();
+      pos.set('__scene', { x: 76, y: H - 44 });
+      layers.forEach((l, i) => pos.set(l.id, { x: n === 1 ? W / 2 : 210 + i * ((W - 290) / (n - 1)), y: i % 2 ? 236 : 316 }));
+      const edges: string[] = [];
+      layers.forEach((l, i) => (l.influences ?? []).forEach((inf, k) => {
+        let src = '__scene';
+        if (inf.source === 'below') { const b = layers.slice(0, i).reverse().find(x => x.visible); src = b?.id ?? '__scene'; }
+        else if (inf.source === 'layer' && inf.from && pos.has(inf.from)) src = inf.from;
+        const a = pos.get(src)!, b = pos.get(l.id)!;
+        const lift = 80 + k * 34 + Math.abs(b.x - a.x) * 0.14;
+        const my = Math.max(26, Math.min(a.y, b.y) - lift);
+        const isSel = selected && selected.layer === l.id && selected.k === k;
+        const d = `M${a.x + 46},${a.y} C${a.x + 46},${my} ${b.x - 46},${my} ${b.x - 46},${b.y}`;
+        const mx = (a.x + b.x) / 2, ly = (a.y + 6 * my + b.y) / 8 - 7;   // label just above the arc's apex
+        edges.push(`<path d="${d}" class="sx-graph__hit" data-l="${l.id}" data-k="${k}"/>`);
+        edges.push(`<path d="${d}" class="sx-graph__edge${isSel ? ' is-sel' : ''}" stroke="${COL[inf.target]}" data-l="${l.id}" data-k="${k}" stroke-dasharray="${inf.source === 'scene' ? '5 5' : ''}"/>`
+          + `<text x="${mx}" y="${ly}" class="sx-graph__lbl" data-l="${l.id}" data-k="${k}">${CL[inf.channel]} → ${TL[inf.target]}${inf.curve && inf.curve !== 'lineal' ? ' · ' + inf.curve : ''} · ${inf.amount.toFixed(2)}</text>`);
+      }));
+      const esc = (x: string) => x.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+      box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="sx-graph__svg"><defs><marker id="sxarr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#cfd6ef"/></marker></defs>${edges.join('')}<path class="sx-graph__tmp" d=""/></svg>`
+        + `<div class="sx-graph__node is-scene" style="left:${(76 / W) * 100}%;top:${((H - 44) / H) * 100}%"><b>Escena</b><small>lo compuesto debajo</small></div>`
+        + layers.map((l, i) => { const p = pos.get(l.id)!; return `<div class="sx-graph__node${l.visible ? '' : ' is-off'}" data-node="${l.id}" style="left:${(p.x / W) * 100}%;top:${(p.y / H) * 100}%"><b>${esc(l.name)}</b><small>${i + 1} · ${esc(SHAPES[l.shape.type].label)}</small><span class="sx-graph__out" data-out="${l.id}" title="Arrastra hasta una capa de encima para conectarla"></span></div>`; }).join('');
+      this.graphSide(side, selected, () => { draw(); this.renderInspector(); }, s2 => { selected = s2; draw(); });
+    };
+    // drag from a node's output dot to a node above it: a new influence that reads that layer
+    box.addEventListener('pointerdown', e => {
+      const out = (e.target as HTMLElement).closest('[data-out]') as HTMLElement | null;
+      if (!out) {
+        const edge = (e.target as Element).closest('[data-l]') as Element | null;
+        if (edge) { selected = { layer: edge.getAttribute('data-l')!, k: +edge.getAttribute('data-k')! }; draw(); }
+        return;
+      }
+      e.preventDefault();
+      const srcId = out.dataset.out!;
+      const svg = box.querySelector('svg')!, tmp = box.querySelector('.sx-graph__tmp') as SVGPathElement;
+      const r0 = out.getBoundingClientRect(), sr = svg.getBoundingClientRect();
+      const toSvg = (cx: number, cy: number) => [((cx - sr.left) / sr.width) * 760, ((cy - sr.top) / sr.height) * 400];
+      const [x0, y0] = toSvg(r0.left + r0.width / 2, r0.top + r0.height / 2);
+      const move = (ev: PointerEvent) => { const [x, y] = toSvg(ev.clientX, ev.clientY); tmp.setAttribute('d', `M${x0},${y0} C${x0},${y0 - 90} ${x},${y - 90} ${x},${y}`); };
+      const up = (ev: PointerEvent) => {
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+        tmp.setAttribute('d', '');
+        const tgtEl = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest('[data-node]') as HTMLElement | null;
+        const tgt = tgtEl ? this.scene.layers.find(x => x.id === tgtEl.dataset.node) : undefined;
+        const si = this.scene.layers.findIndex(x => x.id === srcId), ti = tgt ? this.scene.layers.indexOf(tgt) : -1;
+        if (!tgt || ti <= si) { if (tgt) this.toast('Una capa solo puede leer capas que estén debajo de ella'); return; }
+        const list = (tgt.influences ??= []);
+        this.record();
+        const fresh: Influence = { source: 'layer', from: srcId, channel: 'luz', target: 'warp', amount: 1.5, curve: 'lineal' };
+        // a full layer swaps its last connection for the new one
+        if (list.length >= MAX_INFLUENCES) { list[list.length - 1] = fresh; this.toast(`Sustituí la influencia ${list.length} de “${tgt.name}”`); }
+        else list.push(fresh);
+        selected = { layer: tgt.id, k: list.length - 1 };
+        this.changed(); draw(); this.renderInspector();
+      };
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+    });
+    const rnd = () => {
+      const ups = this.scene.layers.filter((l, i) => i > 0 && (l.influences?.length ?? 0) < MAX_INFLUENCES);
+      if (!ups.length) { this.toast('Todas las capas tienen ya sus influencias'); return; }
+      const r = rng(newSeed()); const l = r.pick(ups);
+      this.record(); (l.influences ??= []).push(randomInfluence(r, l, !(l.influences.length)));
+      selected = { layer: l.id, k: l.influences.length - 1 }; this.changed(); draw(); this.renderInspector();
+    };
+    const rewire = () => {
+      const r = rng(newSeed());
+      this.record();
+      this.scene.layers.forEach((l, i) => { if (i > 0) l.influences = [randomInfluence(r, l, true), ...(r.chance(0.4) ? [randomInfluence(r, l, false)] : [])]; });
+      selected = null; this.changed(); draw(); this.renderInspector();
+    };
+    draw();
+    this.modal('Grafo de influencias', [
+      h('p', { class: 'sx-hintline' }, 'Cada capa es un nodo, en orden de dibujo. Arrastra desde el punto de una capa hasta otra que esté encima: la de arriba leerá a la de abajo. Pulsa una conexión para cambiar qué lee, cómo responde y qué mueve.'),
+      h('div', { class: 'sx-graph__wrap' }, box, side),
+    ], [
+      h('button', { class: 'sx-btn', onclick: rnd }, icon('plus'), h('span', {}, 'Conexión al azar')),
+      h('button', { class: 'sx-btn', onclick: rewire }, icon('wand'), h('span', {}, 'Recablear todo')),
+    ], true);
+  }
+
+  /** side panel of the graph: edit the selected connection */
+  private graphSide(side: HTMLElement, sel: { layer: string; k: number } | null, redraw: () => void, select: (s: { layer: string; k: number } | null) => void) {
+    side.innerHTML = '';
+    const l = sel && this.scene.layers.find(x => x.id === sel.layer);
+    const inf = l && l.influences?.[sel!.k];
+    if (!l || !inf) { side.append(h('p', { class: 'sx-hintline' }, 'Selecciona una conexión, o arrastra entre dos capas para crear una.')); return; }
+    const numeric = SHAPES[l.shape.type].params.filter(d => !d.options && d.max > d.min);
+    const on = (fn: () => void) => () => { fn(); redraw(); };
+    const sel2 = <T extends string>(label: string, opts: [T, string][], get: () => T, set: (v: T) => void) => {
+      const el = h('select', { class: 'sx-select sx-select--full' }, ...opts.map(([v, t]) => h('option', { value: v }, t))) as HTMLSelectElement;
+      el.value = get();
+      el.addEventListener('change', on(() => { this.record(); set(el.value as T); this.changed(); }));
+      return h('label', { class: 'sx-field' }, h('span', { class: 'sx-field__label' }, label), el);
+    };
+    const amt = h('input', { type: 'range', min: '-4', max: '4', step: '0.01', value: String(inf.amount), class: 'sx-mini-range' }) as HTMLInputElement;
+    const amtV = h('span', { class: 'sx-dim' }, inf.amount.toFixed(2));
+    amt.addEventListener('input', () => { inf.amount = parseFloat(amt.value); amtV.textContent = inf.amount.toFixed(2); this.changed(); });
+    amt.addEventListener('change', () => redraw());
+    side.append(
+      h('div', { class: 'sx-subhead' }, `${l.name} · influencia ${sel!.k + 1}`),
+      sel2<string>('Lee', this.sourceOptions(l), () => inf.source === 'layer' && inf.from ? `layer:${inf.from}` : inf.source,
+        v => { if (v.startsWith('layer:')) { inf.source = 'layer'; inf.from = v.slice(6); } else { inf.source = v as 'below' | 'scene'; delete inf.from; } }),
+      sel2<InflChannel>('Su', [['luz', 'Luz'], ['tono', 'Tono'], ['relieve', 'Relieve'], ['cobertura', 'Cobertura']], () => inf.channel, v => { inf.channel = v; }),
+      sel2<InflTarget>('Y la usa para', [['warp', 'Desplazar el espacio'], ['remap', 'Remapear coordenadas'], ['time', 'Tiempo'], ['scale', 'Escalar'], ['tint', 'Desplazar la paleta'], ['mask', 'Recortar'], ['param', 'Modular un parámetro']],
+        () => inf.target, v => { inf.target = v; if (v === 'param' && !inf.param) inf.param = numeric[0]?.key; }),
+      inf.target === 'param' && numeric.length ? sel2<string>('Parámetro', numeric.map(d => [d.key, d.label] as [string, string]), () => inf.param ?? numeric[0].key, v => { inf.param = v; }) : h('span', {}),
+      sel2<InflCurve>('Respuesta', INFL_CURVES.map(c => [c, CURVE_LABEL[c]] as [InflCurve, string]), () => inf.curve ?? 'lineal', v => { inf.curve = v; }),
+      h('label', { class: 'sx-field' }, h('span', { class: 'sx-field__label' }, 'Cantidad'), h('div', { class: 'sx-row' }, amt, amtV)),
+      h('button', { class: 'sx-btn sx-btn--sm', onclick: () => { this.record(); l.influences!.splice(sel!.k, 1); this.changed(); select(null); this.renderInspector(); } }, icon('trash'), h('span', {}, 'Quitar conexión')));
+  }
+
   private openExport() {
     const share = () => `${location.href.split('#')[0]}#s=${encodeScene(this.scene)}`;
     const tabs: [string, string, () => string, string][] = [
@@ -1273,39 +1415,60 @@ export class ShadexEditor {
 
   private openExplore() {
     const st = this.explore;
+    setTaste(st.useTaste ? this.taste : null);
     const grid = h('div', { class: 'sx-xgrid' });
     let close: () => void = () => {};
     let run = 0;
+    const gate = async (id: number) => { await new Promise(r => setTimeout(r, 16)); return id === run && grid.isConnected; };   // keep the page responsive between compiles
     const fill = async (makers: (() => Scene)[]) => {
       const id = ++run;
+      setTaste(st.useTaste ? this.taste : null);
       st.scenes = []; st.thumbs = [];
       const slots = makers.map(() => h('div', { class: 'sx-xcard is-loading' }, h('div', { class: 'sx-xthumb' })));
       grid.replaceChildren(...slots);
       for (let i = 0; i < makers.length; i++) {
-        await new Promise(r => setTimeout(r, 16)); // keep the page responsive between compiles
-        if (id !== run || !grid.isConnected) return;
-        let sc = makers[i]();
-        let th = this.renderThumb(sc);
-        // curation: hybrids can come out flat, blown out or grainy; try again (up to 3 times) before showing one
-        for (let tries = 0; tries < 3 && th && this.thumbScore() < 0.5; tries++) {
-          await new Promise(r => setTimeout(r, 16));
-          if (id !== run || !grid.isConnected) return;
-          sc = makers[i](); th = this.renderThumb(sc);
+        // novelty search: two candidates per slot, keep the one furthest from everything already shown
+        const tries = st.novel ? 2 : 1;
+        let best: { sc: Scene; th: string; fp: number[] | null; score: number } | null = null;
+        for (let k = 0; k < tries; k++) {
+          if (!(await gate(id))) return;
+          let sc = makers[i](), th = this.renderThumb(sc);
+          // curation: hybrids can come out flat, blown out or grainy; try again (up to 3 times) before showing one
+          for (let n = 0; n < 3 && th && this.thumbScore() < 0.5; n++) { if (!(await gate(id))) return; sc = makers[i](); th = this.renderThumb(sc); }
+          const fp = th && this.thumbCanvas ? fingerprint(this.thumbCanvas) : null;
+          const score: number = fp ? novelty(fp, [...this.seen, ...(best?.fp ? [best.fp] : [])]) : 0;
+          if (!best || score > best.score) best = { sc, th, fp, score };
         }
-        st.scenes[i] = sc; st.thumbs[i] = th;
-        slots[i].replaceWith(card(sc, th));
+        if (!best) return;
+        if (best.fp) this.seen.push(best.fp);
+        st.scenes[i] = best.sc; st.thumbs[i] = best.th;
+        slots[i].replaceWith(card(best.sc, best.th));
       }
+      if (this.seen.length > 400) this.seen = this.seen.slice(-400);
+      this.saveTaste();
     };
+    // choosing one quietly says the rest of the batch mattered less
+    const chose = (sc: Scene, signal: number) => { this.like(sc, signal); for (const o of st.scenes) if (o && o !== sc) learn(this.taste, o, -0.25); this.saveTaste(); tasteLine(); };
     const card = (sc: Scene, th: string) => {
       const img = th ? h('img', { src: th, alt: '' }) : h('div', { class: 'sx-xthumb sx-xthumb--err' }, 'No compiló');
-      return h('div', { class: 'sx-xcard' },
-        h('button', { class: 'sx-xthumb-btn', title: 'Usar esta escena', onclick: () => { this.setScene(sc); close(); this.toast('Escena cargada: ajústala o guárdala'); } }, img),
+      const isParent = () => st.parents.includes(sc);
+      const el = h('div', { class: 'sx-xcard' + (isParent() ? ' is-parent' : '') },
+        h('button', { class: 'sx-xthumb-btn', title: 'Usar esta escena', onclick: () => { chose(sc, 2); this.setScene(sc); close(); this.toast('Escena cargada: ajústala o guárdala'); } }, img),
         h('div', { class: 'sx-xmeta' }, h('span', { class: 'sx-xname' }, sc.name)),
         h('div', { class: 'sx-xactions' },
-          h('button', { class: 'sx-chip', onclick: () => { this.setScene(sc); close(); } }, 'Usar'),
-          h('button', { class: 'sx-chip', title: 'Seis variaciones de esta', onclick: () => fill(Array.from({ length: 6 }, () => () => mutate(sc, newSeed(), st.strength))) }, icon('spark'), 'Variar esta'),
-          h('button', { class: 'sx-chip', title: 'Cruzarla con la escena del editor: sus capas entran y se influyen', onclick: () => fill(Array.from({ length: 6 }, () => () => cross(this.scene, sc, newSeed()))) }, icon('wand'), 'Cruzar'),
-          h('button', { class: 'sx-chip', title: 'Guardar en la biblioteca', onclick: (e: Event) => { void this.saveScene(sc, th); (e.currentTarget as HTMLElement).classList.add('is-on'); } }, icon('heart'))));
+          h('button', { class: 'sx-chip', onclick: () => { chose(sc, 2); this.setScene(sc); close(); } }, 'Usar'),
+          h('button', { class: 'sx-chip', title: 'Seis variaciones de esta', onclick: () => { chose(sc, 1); void fill(Array.from({ length: 6 }, () => () => mutate(sc, newSeed(), st.strength))); } }, icon('spark'), 'Variar esta'),
+          h('button', { class: 'sx-chip', title: 'Cruzarla con la escena del editor: sus capas entran y se influyen', onclick: () => { chose(sc, 1); void fill(Array.from({ length: 6 }, () => () => cross(this.scene, sc, newSeed()))); } }, icon('wand'), 'Cruzar'),
+          h('button', { class: 'sx-chip sx-parentbtn', 'aria-pressed': String(isParent()), title: 'Elegirla como madre o padre: con dos, “Criar 6 hijos” las mezcla', onclick: () => {
+            if (isParent()) st.parents = st.parents.filter(p => p !== sc);
+            else { st.parents = [...st.parents, sc].slice(-2); this.like(sc, 1.5); tasteLine(); }
+            for (const c of grid.querySelectorAll('.sx-xcard')) c.classList.remove('is-parent');
+            grid.querySelectorAll<HTMLElement>('.sx-parentbtn').forEach(b => b.setAttribute('aria-pressed', 'false'));
+            st.scenes.forEach((x, i) => { if (st.parents.includes(x)) { const c = grid.children[i] as HTMLElement | undefined; c?.classList.add('is-parent'); c?.querySelector('.sx-parentbtn')?.setAttribute('aria-pressed', 'true'); } });
+            parentsLine();
+          } }, icon('heart'), 'Padre'),
+          h('button', { class: 'sx-chip', title: 'Guardar en la biblioteca', onclick: (e: Event) => { this.like(sc, 3); tasteLine(); void this.saveScene(sc, th); (e.currentTarget as HTMLElement).classList.add('is-on'); } }, icon('heart'))));
+      return el;
     };
     const arch = h('select', { class: 'sx-select' }, h('option', { value: 'any' }, 'Cualquier estilo'), ...ARCHETYPES.map(a => h('option', { value: a.id }, a.label))) as HTMLSelectElement;
     arch.value = st.arch;
@@ -1314,14 +1477,42 @@ export class ShadexEditor {
     strength.value = String(st.strength);
     strength.addEventListener('change', () => { st.strength = parseFloat(strength.value); });
     const gen = () => fill(Array.from({ length: 6 }, () => () => generate(newSeed(), st.arch === 'any' ? undefined : st.arch)));
+    // evolution
+    const breedBtn = h('button', { class: 'sx-btn sx-btn--primary', disabled: true, title: 'Seis hijos de las dos escenas elegidas como padres', onclick: () => {
+      const [a, b] = st.parents; if (!a || !b) return;
+      st.generation++;
+      const g = st.generation;
+      st.parents = [];
+      parentsLine();
+      void fill(Array.from({ length: 6 }, () => () => breed(a, b, newSeed(), g)));
+    } }, icon('spark'), h('span', {}, 'Criar 6 hijos')) as HTMLButtonElement;
+    const parentsInfo = h('span', { class: 'sx-dim sx-xparents' });
+    const parentsLine = () => {
+      breedBtn.disabled = st.parents.length < 2;
+      parentsInfo.textContent = (st.parents.length === 0 ? 'Elige dos padres para criar' : st.parents.length === 1 ? 'Un padre elegido: falta otro' : 'Dos padres listos')
+        + (st.generation ? ` · generación ${st.generation}` : '');
+    };
+    // taste + novelty
+    const tasteToggle = h('label', { class: 'sx-check', title: 'Las propuestas tienden hacia lo que eliges (sin dejar de sorprender)' },
+      h('input', { type: 'checkbox', checked: st.useTaste, onchange: (e: Event) => { st.useTaste = (e.target as HTMLInputElement).checked; setTaste(st.useTaste ? this.taste : null); } }), 'Según mi gusto');
+    const novelToggle = h('label', { class: 'sx-check', title: 'Prueba dos candidatas por hueco y enseña la que menos se parece a lo ya visto' },
+      h('input', { type: 'checkbox', checked: st.novel, onchange: (e: Event) => { st.novel = (e.target as HTMLInputElement).checked; } }), 'Buscar lo nuevo');
+    const tasteInfo = h('span', { class: 'sx-dim sx-xtaste' });
+    const tasteLine = () => {
+      const top = topTraits(this.taste, 4);
+      tasteInfo.textContent = top.length ? `Tu gusto: ${top.map(traitLabel).join(', ')}` : 'Aún no sé tu gusto: usa, guarda o cría las que te gusten';
+    };
+    const forget = h('button', { class: 'sx-btn', title: 'Borra lo aprendido de tus elecciones y lo ya visto', onclick: () => { this.taste = emptyTaste(); this.seen = []; this.saveTaste(); setTaste(st.useTaste ? this.taste : null); tasteLine(); this.toast('Gusto olvidado'); } }, h('span', {}, 'Olvidar'));
     const bar = h('div', { class: 'sx-xbar' }, arch,
       h('button', { class: 'sx-btn sx-btn--primary', onclick: gen }, icon('wand'), h('span', {}, 'Generar 6')),
       h('span', { class: 'sx-grow' }), strength,
       h('button', { class: 'sx-btn', onclick: () => fill(Array.from({ length: 6 }, () => () => mutate(this.scene, newSeed(), st.strength))) }, icon('spark'), h('span', {}, 'Variar la escena actual')),
       h('button', { class: 'sx-btn', title: 'Cruza la escena actual con seis escenas al azar de cualquier estilo', onclick: () => fill(Array.from({ length: 6 }, () => () => cross(this.scene, generate(newSeed()), newSeed()))) }, icon('wand'), h('span', {}, 'Cruzar la actual')));
+    const bar2 = h('div', { class: 'sx-xbar sx-xbar--evo' }, breedBtn, parentsInfo, h('span', { class: 'sx-grow' }), tasteToggle, novelToggle, forget);
+    parentsLine(); tasteLine();
     close = this.modal('Explorar', [
-      h('p', { class: 'sx-hintline' }, 'Cada propuesta parte de un estilo y de reglas de color, composición y ritmo. “Crisol” mezcla capas de familias distintas que se influyen entre sí: lo impredecible sale de ahí. “Variar esta” parte de una propuesta; “Cruzar” mete sus capas en tu escena. Las que salen planas o con grano se descartan solas.'),
-      bar, grid], [h('span', { class: 'sx-dim' }, 'La semilla en el nombre reproduce la escena exacta.')], true);
+      h('p', { class: 'sx-hintline' }, 'Cada propuesta parte de un estilo y de reglas de color, composición y ritmo. “Crisol” mezcla capas de familias distintas que se influyen entre sí. Marca dos como “Padre” y cría hijos: cada generación hereda capas, cableado y color de ambos. Lo que usas, guardas y crías enseña tu gusto.'),
+      bar, bar2, tasteInfo, grid], [h('span', { class: 'sx-dim' }, 'La semilla en el nombre reproduce la escena exacta.')], true);
     if (st.scenes.length) grid.replaceChildren(...st.scenes.map((sc, i) => card(sc, st.thumbs[i])));
     else void gen();
   }
