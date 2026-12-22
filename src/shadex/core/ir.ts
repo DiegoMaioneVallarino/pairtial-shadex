@@ -256,6 +256,15 @@ export function migrate(s: Scene): Scene {
     l.repeat = { ...defaultRepeat(), ...l.repeat };
     l.stack = { ...defaultStack(), ...l.stack };
     l.chroma = { ...defaultChroma(), ...l.chroma };
+    // Viaje fractal 0.7 → paradigm (space × geometry × reading): old 'kind' becomes reading + geometry
+    if (l.shape.type === 'accum' && l.shape.params.kind !== undefined) {
+      const k = Math.round(l.shape.params.kind), sp = l.shape.params;
+      delete sp.kind;
+      if (k === 0) Object.assign(sp, { reading: 0, geoA: 0, shafts: 0, bubbles: 0 });
+      else if (k === 1) Object.assign(sp, { reading: 1, geoA: 1, shafts: 0, bubbles: 0 });
+      else if (k === 2) Object.assign(sp, { reading: 2, geoA: 0, tighten: 0, shafts: 0, bubbles: 0 });
+      else Object.assign(sp, { reading: 3, geoA: 9, twist: 0, glitch: 0, shafts: sp.shafts ?? 1, bubbles: sp.bubbles ?? 1 });
+    }
     l.color = { ...defaultColor(), ...l.color };
     if (l.group === undefined) l.group = null;
     if (l.group && !s.groups.some(g => g.id === l.group)) l.group = null;

@@ -170,7 +170,7 @@ export const PRESETS: Record<string, () => Scene> = {
   espejo: () => {
     const trip = makeLayer('accum', 'emit', {
       name: 'Espejo fractal', palette: ['#3a1a6a', '#cc66cc', '#ffffff'], warp: { amount: 0, scale: 1, speed: 0 },
-      shape: { kind: 0, steps: 64, speed: 1, scale: 1, camX: -0.36, camY: -0.2, fisheye: 0, spin: 0, radius: 0.175, twist: 1, glitch: 1, planes: 1 },
+      shape: { repeat: 0, reading: 0, geoA: 0, geoB: 0, steps: 64, speed: 1, scale: 1, camX: -0.36, camY: -0.2, fisheye: 0, spin: 0, radius: 0.175, twist: 1, glitch: 1, planes: 1 },
       shade: { flow: 0, intensity: 1.15, base: 0.22, mirror: 0.9, spec: 1.2, opacity: 1 },
       color: { mode: 'cosine', freq: 1, spread: 0.3 },
     });
@@ -181,7 +181,7 @@ export const PRESETS: Record<string, () => Scene> = {
   membranas: () => {
     const trip = makeLayer('accum', 'emit', {
       name: 'Celosía translúcida', palette: ['#0a0705', '#b9a48c', '#fff1dc'], warp: { amount: 0, scale: 1, speed: 0 },
-      shape: { kind: 1, steps: 64, speed: 1, scale: 1, camX: 0, camY: 0, fisheye: 1, spin: 0.375, thick: 0.0125 },
+      shape: { repeat: 0, reading: 1, geoA: 1, geoB: 0, steps: 64, speed: 1.5, scale: 1, camX: 0, camY: 0, fisheye: 1, spin: 0.375, thick: 0.0125, twist: 0, glitch: 0 },
       shade: { flow: 0, intensity: 1.4, base: 1, mirror: 0.25, spec: 1.1, opacity: 1 },
     });
     return scene('Celosía translúcida', 1.6, { base: '#000000', drift: 0, points: [off, off, off, off] }, [trip],
@@ -191,7 +191,7 @@ export const PRESETS: Record<string, () => Scene> = {
   estrellas: () => {
     const trip = makeLayer('accum', 'emit', {
       name: 'Nido de estrellas', palette: ['#0a0f30', '#7d97ff', '#fff3dd'], warp: { amount: 0, scale: 1, speed: 0 },
-      shape: { kind: 2, steps: 60, speed: 1, scale: 1, camX: 0, camY: 0, spin: 0.375, iter: 13, form: 0.53, fade: 0.73 },
+      shape: { repeat: 0, reading: 2, geoA: 0, geoB: 0, steps: 60, speed: 1, scale: 1, camX: 0, camY: 0, spin: 0.1, iter: 13, fade: 0.73, tighten: 0, twist: 0, glitch: 0 },
       shade: { flow: 0, intensity: 1.1, base: 1, mirror: 0.1, spec: 0.6, opacity: 1 },
     });
     return scene('Nido de estrellas', 1.6, { base: '#000000', drift: 0, points: [off, off, off, off] }, [trip],
@@ -201,11 +201,66 @@ export const PRESETS: Record<string, () => Scene> = {
   marabajo: () => {
     const sea = makeLayer('accum', 'emit', {
       name: 'Mar desde abajo', palette: ['#06345e', '#0f7898', '#f5fadc'], warp: { amount: 0, scale: 1, speed: 0 },
-      shape: { kind: 3, steps: 60, speed: 1, scale: 1, camX: 0, camY: 0, bubbles: 1, shafts: 1 },
+      shape: { repeat: 0, reading: 3, geoA: 9, geoB: 0, steps: 70, speed: 0.6, scale: 1, camX: 0, camY: 0.22, twist: 0, glitch: 0, bubbles: 1, shafts: 1 },
       shade: { flow: 0, intensity: 1.25, base: 1, mirror: 0, spec: 0.8, opacity: 1 },
     });
     return scene('Mar desde abajo', 1.6, { base: '#041a30', drift: 0, points: [off, off, off, off] }, [sea],
       { exposure: 1, tonemap: 0.3, contrast: 1.05, saturation: 1.05, vignette: 0.3, grain: 0.06, linear: 0 });
+  },
+
+  celosiaespejo: () => {
+    const trip = makeLayer('accum', 'emit', {
+      name: 'Accidente en celosía', palette: ['#0c2a4a', '#5fb0d8', '#ffffff'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { repeat: 0, reading: 0, geoA: 1, geoB: 0, steps: 64, speed: 0.8, scale: 0.4, camX: -0.3, camY: -0.15, twist: 0.8, glitch: 0.85, radius: 0.15 },
+      shade: { flow: 0.02, intensity: 1.1, base: 0.25, mirror: 0.9, spec: 1.3, opacity: 1 },
+      color: { mode: 'cosine', freq: 1, spread: 0.25 },
+    });
+    return scene('Accidente en celosía', 1.6, { base: '#000000', drift: 0, points: [off, off, off, off] }, [trip],
+      { exposure: 1, tonemap: 0.3, contrast: 1, saturation: 1.05, vignette: 0.1, grain: 0.06, linear: 0 });
+  },
+
+  dadoespejo: () => {
+    const trip = makeLayer('accum', 'emit', {
+      name: 'Dado en espejo', palette: ['#4a1f0a', '#e0a050', '#fff6e8'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { repeat: 1, reading: 0, geoA: 6, geoB: 0, steps: 64, speed: 1, scale: 1, size: 0.3, spin: 0.25, twist: 2.4, glitch: 0.35, radius: 0.1 },
+      shade: { flow: 0.03, intensity: 1.2, base: 0.3, mirror: 0.85, spec: 1.4, opacity: 1 },
+      color: { mode: 'cosine', freq: 1.2, spread: 0.2 },
+    });
+    return scene('Dado en espejo', 1.6, { base: '#000000', drift: 0, points: [off, off, off, off] }, [trip],
+      { exposure: 1, tonemap: 0.3, contrast: 1, saturation: 1.05, vignette: 0.1, grain: 0.06, linear: 0 });
+  },
+
+  transmuta: () => {
+    const trip = makeLayer('accum', 'emit', {
+      name: 'Tubos ↔ cajas', palette: ['#20103a', '#9a6cf0', '#ffffff'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { repeat: 0, reading: 0, geoA: 0, geoB: 4, morph: 0.5, union: 0.3, fold: 0, form: 0.55, steps: 64, speed: 0.8, scale: 1.1, camX: -0.3, camY: -0.15, twist: 1, glitch: 0.9, size: 0.26, radius: 0.16, shafts: 0.7 },
+      shade: { flow: 0.02, intensity: 1.15, base: 0.3, mirror: 0.85, spec: 1.2, opacity: 1 },
+      color: { mode: 'cosine', freq: 1, spread: 0.33 },
+    });
+    const sc = scene('Tubos ↔ cajas', 1.6, { base: '#000000', drift: 0, points: [off, off, off, off] }, [trip],
+      { exposure: 1, tonemap: 0.3, contrast: 1, saturation: 1.05, vignette: 0.1, grain: 0.06, linear: 0 });
+    sc.anims = { [`${trip.id}.shape.morph`]: { min: 0, max: 1, speed: 0.12, phase: 0, ease: 'apple', hold: 0.25 } };
+    return sc;
+  },
+
+  membranasmar: () => {
+    const trip = makeLayer('accum', 'emit', {
+      name: 'Membranas del mar', palette: ['#02121e', '#2e8fb0', '#f2fbe0'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { repeat: 0, reading: 1, geoA: 0, geoB: 0, steps: 64, speed: 1, scale: 1.3, fisheye: 0.6, spin: 0.2, twist: 0.4, glitch: 0, wave: 0.9, radius: 0.15, thick: 0.014, bubbles: 0.7, shafts: 1.1 },
+      shade: { flow: 0, intensity: 1.4, base: 1, mirror: 0.3, spec: 1.1, opacity: 1 },
+    });
+    return scene('Membranas del mar', 1.6, { base: '#000000', drift: 0, points: [off, off, off, off] }, [trip],
+      { exposure: 1.05, tonemap: 0.4, contrast: 1.05, saturation: 1.05, vignette: 0.3, grain: 0.07, linear: 0 });
+  },
+
+  nidogiroide: () => {
+    const trip = makeLayer('accum', 'emit', {
+      name: 'Estrellas en giroide', palette: ['#0b0a2a', '#ff7ad1', '#fff3dd'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { repeat: 0, reading: 2, geoA: 2, geoB: 0, steps: 60, speed: 1, scale: 1.4, spin: 0.15, twist: 0.6, glitch: 0.3, radius: 0.12, iter: 13, fade: 0.74, tighten: 0.8 },
+      shade: { flow: 0, intensity: 1.2, base: 1, mirror: 0.1, spec: 0.6, opacity: 1 },
+    });
+    return scene('Estrellas en giroide', 1.6, { base: '#000000', drift: 0, points: [off, off, off, off] }, [trip],
+      { exposure: 1, tonemap: 0.3, contrast: 1.05, saturation: 1.05, vignette: 0.2, grain: 0.06, linear: 0 });
   },
 
   dado: () => {
@@ -562,7 +617,7 @@ export const PRESETS: Record<string, () => Scene> = {
 };
 
 export const PRESET_LABELS: Record<string, string> = {
-  esfera: 'Esfera Apple (resplandor espacial)', espejo: 'Espejo fractal (Happy Accident)', membranas: 'Celosía translúcida (membranas de luz)', estrellas: 'Nido de estrellas (kaliset)', marabajo: 'Mar desde abajo (oleaje, rayos de luz)',
+  esfera: 'Esfera Apple (resplandor espacial)', espejo: 'Espejo fractal (Happy Accident)', membranas: 'Celosía translúcida (membranas de luz)', estrellas: 'Nido de estrellas (kaliset)', marabajo: 'Mar desde abajo (oleaje, rayos de luz)', celosiaespejo: 'Mezcla · Accidente en celosía', dadoespejo: 'Mezcla · Dado en espejo', transmuta: 'Mezcla · Tubos ↔ cajas (se transforman)', membranasmar: 'Mezcla · Membranas del mar', nidogiroide: 'Mezcla · Estrellas en giroide',
   nebulosa: 'Nebulosa (campo procedural, estrellas)', pulso: 'Pulso (anillo fractal, aberración, bucle)', arcoiris: 'Arcoíris suave (polar, espectro)', nudo35: 'Nudo (3, 5) con filetes', dado: 'Dado holográfico (3D, holofoil)', celosia: 'Celosía de vidrio (3D, dispersión)', tunel: 'Túnel de cajas (3D, glow volumétrico)', giroide: 'Giroide (3D, seda)',
   hopf: 'Fibración de Hopf', nudo: 'Nudo tórico', laminas: 'Láminas iridiscentes', mosaico: 'Mosaico hexagonal',
   liquido: 'Fusión líquida (fusión, transformación, barrido)', flor: 'Flor de luz (símbolo, máscara, animación)', materiallab: 'Esfera de luz (Material Lab)', bisel: 'Emblema biselado',

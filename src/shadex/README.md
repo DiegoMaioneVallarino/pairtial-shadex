@@ -175,33 +175,49 @@ el estilo **Objeto 3D**.
 
 En móvil, un volumen 3D cuesta como varias capas 2D: deja `steps` en 56–72 y usa una sola capa 3D por escena.
 
-## Viaje fractal y material Emisión
+## Viaje fractal: el paradigma de luz acumulada
 
-`accum` (Viaje fractal) no traza un objeto cerrado: acumula luz a lo largo del rayo mientras la cámara viaja.
-Cuatro modos:
+`accum` (Viaje fractal) generaliza la estética del shader "Happy Accident": luz que se acumula a lo largo del
+rayo, espacio que se retuerce con la profundidad, reflejo de espejo y compresión tanh. Ya no son cuatro modos
+cerrados, sino tres ejes independientes más unos extras, y cualquier combinación es válida:
 
-- **Espejo fractal (Happy Accident, CC0):**
-  - Tubos y planos repetidos.
-  - El espacio se retuerce con la profundidad mediante las dos matrices "rotas" del original. `twist` controla la primera y `glitch` mezcla la segunda.
-  - Reflejo de espejo falso, brillo especular y acumulación `color/d`, comprimida con tanh.
-  - Normal analítica: una evaluación por paso en lugar de siete. Por defecto, 64 pasos (el original usa 77).
-- **Celosía translúcida** (según Shane): membranas finas de una celosía de dos niveles, iluminadas por una luz
-  puntual que viaja con la cámara, con ojo de pez.
-- **Nido de estrellas** (kaliset volumétrico, según Pablo Roman Andrioli): iteraciones, forma fractal y
-  desvanecimiento con la distancia.
-- **Mar desde abajo** (según greenbird10): oleaje como campo de alturas encontrado por bisección, destello de
-  refracción, rayos de luz y burbujas que distorsionan la vista.
+**Espacio** (cómo se dobla el mundo antes de leerlo)
+- `twist`: torsión con la profundidad. 1 = el original (`2 + z`).
+- `glitch`: la matriz "rota" del accidente.
+- `wave`: oleaje del mar aplicado al espacio.
+- `fold`: plegado kaliset de Star Nest, aplicado dentro de cada celda.
 
-Todos los modos dibujan una muestra de ruido por píxel en el punto de partida, para que no aparezcan bandas.
-`camX`/`camY` descentran la cámara: el original del espejo usa (−0.36, −0.2).
+**Geometría** (lo que se atraviesa)
+- `geoA`: tubos y planos, celosía doble (Shane), giroide, cajas, toros, octaedros, dados, marcos, prismas de
+  superfórmula u oleaje.
+- `geoB` + `morph` + `union`: segunda geometría para transformar A → B o fusionarlas (animable).
+- `repeat`: repetida (viaje infinito) u objeto único en órbita, por ejemplo un dado leído "en espejo".
 
-**Emisión** (`emit`) es el material que sabe leer luz acumulada:
-- Mezcla el color de la paleta (`base`) y un entorno falso que va del color medio al de luz (`mirror`).
+**Lectura** (cómo el rayo ve la geometría)
+- `0`, espejo acumulado: el rayo nunca se detiene y suma luz ∝ 1/d.
+- `1`, membranas de luz (Shane): solo brilla una capa fina alrededor de la superficie, con luz puntual.
+- `2`, nido de estrellas: densidad kaliset. `tighten` la ciñe a la geometría.
+- `3`, superficie sólida: trazado clásico con brillo en el borde.
+
+**Extras** (del mar, sobre cualquier combinación): `shafts` (rayos de luz) y `bubbles` (burbujas que deforman
+la vista).
+
+Reglas que conviene respetar (el generador ya las aplica):
+- Membranas y superficie necesitan distancias honestas. Con ellas, deja `twist`, `glitch` y `fold` bajos.
+- El espejo tolera todo, pero los toros y el plegado producen grano con la lectura 1/d. Las otras geometrías
+  llevan un pico suavizado para evitarlo.
+- Las normales "rápidas" del espejo son analíticas para los tubos del original y aproximadas para el resto. Las
+  "precisas" cuestan cuatro veces más.
+
+**Emisión** (`emit`) es el material que lee luz acumulada:
+- Mezcla el color de paleta (`base`) y un entorno falso que va del color medio al de luz (`mirror`).
 - Añade el brillo especular (`spec`) y comprime con tanh.
-- En otras formas emite su color sin más.
 
-Plantillas: **Espejo fractal**, **Celosía translúcida**, **Nido de estrellas** y **Mar desde abajo**. El generador
-tiene el estilo **Viaje fractal**. En móvil, cada modo cuesta como un volumen 3D: usa uno por escena y 48–64 pasos.
+Las escenas guardadas con el formato anterior (`kind` 0–3) se migran solas a su combinación equivalente.
+
+Plantillas: **Espejo fractal**, **Celosía translúcida**, **Nido de estrellas**, **Mar desde abajo** y las mezclas
+**Accidente en celosía**, **Dado en espejo**, **Tubos ↔ cajas**, **Membranas del mar** y **Estrellas en giroide**.
+El generador tiene el estilo **Viaje fractal**, que combina los ejes con esas reglas.
 
 ## Generar y explorar
 

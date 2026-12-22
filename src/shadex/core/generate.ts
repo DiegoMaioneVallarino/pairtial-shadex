@@ -247,17 +247,36 @@ export function generate(seed = newSeed(), archetype?: Archetype): Scene {
   }
 
   if (kind === 'viaje') {
-    const mode = r.pick([0, 0, 0, 1, 2, 3] as const);
+    // the paradigm: space × geometry × reading, combined with rules that keep the result coherent
+    const reading = r.pick([0, 0, 0, 0, 0, 1, 1, 2, 2, 3] as const);
+    const single = reading === 0 && r.chance(0.2);
+    const geoA = single ? r.pick([3, 5, 6, 8] as const) : reading === 3 ? r.pick([9, 1, 2] as const)
+      : reading === 1 ? r.pick([1, 1, 0, 3, 5, 7, 7, 8] as const)   // the gyroid's distance is too rough for thin membranes
+      : r.pick([0, 0, 0, 1, 2, 3, 5, 7, 8] as const);
+    const geoB = !single && r.chance(0.3) ? r.pick([0, 1, 4, 6, 8, 9] as const) : 0;   // B options are 1-based (0 = none); tori avoided under the mirror
+    const names = ['Tubos', 'Celosía', 'Giroide', 'Cajas', 'Toros', 'Octaedros', 'Dados', 'Marcos', 'Prismas', 'Oleaje'];
+    const reads = ['espejo', 'membranas', 'estrellas', 'superficie'];
     const pal = ramp(p, 0, r);
-    layers.push(makeLayer('accum', 'emit', {
-      name: ['Espejo fractal', 'Celosía translúcida', 'Nido de estrellas', 'Mar desde abajo'][mode], palette: pal, warp: still,
-      shape: { kind: mode, steps: mode === 0 ? 64 : 60, speed: r.range(0.6, 1.2) * tempo, scale: r.range(0.85, 1.2),
-        camX: mode === 0 ? r.range(-0.45, -0.2) : 0, camY: mode === 0 ? r.range(-0.3, -0.1) : 0, fisheye: mode === 1 ? r.range(0.5, 1) : 0,
-        spin: r.range(0.2, 0.45) * (r.chance(0.5) ? 1 : -1), radius: r.range(0.13, 0.22), twist: r.range(0.7, 1.3), glitch: r.range(0.75, 1), planes: r.range(0.6, 1),
-        thick: r.range(0.01, 0.016), iter: r.int(12, 14), form: r.range(0.51, 0.55), fade: r.range(0.71, 0.75), bubbles: 1, shafts: r.range(0.8, 1.2) },
-      shade: { flow: r.range(0, 0.05), intensity: r.range(1.05, 1.3), base: mode === 0 ? r.range(0.15, 0.35) : 1, mirror: mode === 0 ? 0.9 : mode === 1 ? 0.25 : 0.05, spec: r.range(0.9, 1.4), opacity: 1 },
-      color: mode === 0 ? { mode: 'cosine', freq: 1, spread: r.range(0.2, 0.4) } : undefined,
-    }));
+    const trip = makeLayer('accum', 'emit', {
+      name: `${names[geoA]}${geoB ? ' + ' + names[geoB - 1].toLowerCase() : ''} · ${reads[reading]}`, palette: pal, warp: still,
+      shape: {
+        repeat: single ? 1 : 0, reading, geoA, geoB, morph: r.range(0.3, 0.7), union: geoB ? r.range(0, 0.4) : 0,
+        steps: reading === 0 ? 64 : 60, speed: r.range(0.5, 1.1) * tempo, scale: geoA === 1 ? r.range(0.35, 0.6) : r.range(0.85, 1.3),
+        camX: reading === 0 && !single ? r.range(-0.4, -0.15) : 0, camY: reading === 0 && !single ? r.range(-0.25, -0.05) : reading === 3 ? 0.2 : 0,
+        fisheye: reading === 1 ? r.range(0.5, 1) : 0, spin: single ? r.range(0.15, 0.35) : r.range(0, 0.35) * (r.chance(0.5) ? 1 : -1),
+        // membranes and surfaces need honest distances: keep their space almost straight
+        twist: reading === 3 && geoA === 9 ? 0 : reading === 1 ? r.range(0, 0.4) : single ? r.range(1, 2.8) : r.range(0.6, 1.3),
+        glitch: reading === 3 && geoA === 9 ? 0 : reading === 1 || reading === 3 ? r.range(0, 0.15) : single ? r.range(0.2, 0.5) : r.range(0.5, 1),
+        wave: r.chance(0.25) ? r.range(0.3, 0.9) : 0, fold: reading === 2 && r.chance(0.3) ? r.int(1, 2) : 0, form: r.range(0.5, 0.56),
+        size: single ? r.range(0.26, 0.32) : r.range(0.2, 0.28), radius: r.range(0.12, 0.2), planes: r.range(0.6, 1), sfM: r.pick([3, 4, 5, 6, 8]), sfN: r.range(0.8, 2.5),
+        normals: 0, thick: r.range(0.011, 0.016), iter: r.int(12, 14), fade: r.range(0.71, 0.75), tighten: reading === 2 ? r.range(0, 0.8) : 0,
+        shafts: r.chance(0.25) || geoA === 9 ? r.range(0.6, 1.2) : 0, bubbles: geoA === 9 || r.chance(0.1) ? r.range(0.4, 1) : 0,
+      },
+      shade: { flow: r.range(0, 0.04), intensity: r.range(1.05, 1.3), base: reading === 0 ? r.range(0.15, 0.35) : 1, mirror: reading === 0 ? 0.9 : reading === 1 ? 0.25 : 0.05, spec: r.range(0.9, 1.4), opacity: 1 },
+      color: reading === 0 ? { mode: 'cosine', freq: r.range(0.8, 1.3), spread: r.range(0.2, 0.4) } : undefined,
+    });
+    layers.push(trip);
+    if (geoB && r.chance(0.6)) anims[`${trip.id}.shape.morph`] = { min: 0, max: 1, speed: +(r.range(0.08, 0.16) * tempo).toFixed(3), phase: r.range(0, 1), ease: 'apple', hold: 0.25 };
   }
 
   if (kind === 'objeto3d') {

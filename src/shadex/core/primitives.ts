@@ -176,27 +176,39 @@ export const SHAPES: Record<ShapeType, PrimitiveDef & { instanced: boolean; maxI
     ],
   },
   accum: {
-    label: 'Viaje fractal', hint: 'Viajes de luz acumulada a lo largo del rayo: espejo fractal (Happy Accident), membranas translúcidas, nido de estrellas o el mar visto desde abajo. Úsalo con el material Emisión',
+    label: 'Viaje fractal', hint: 'Paradigma de luz acumulada: elige cómo se dobla el espacio, qué geometría se atraviesa y cómo la lee el rayo. Úsalo con el material Emisión',
     instanced: false,
     params: [
-      p('kind', 'Modo de viaje', 0, 3, 0, 1, { int: true, options: ['Espejo fractal (Happy Accident)', 'Celosía translúcida', 'Nido de estrellas', 'Mar desde abajo'], group: 'Viaje' }),
+      p('repeat', 'Disposición', 0, 1, 0, 1, { int: true, options: ['Repetida (viaje infinito)', 'Objeto único (en órbita)'], group: 'Viaje' }),
       p('steps', 'Pasos (calidad y coste)', 16, 120, 60, 1, { int: true, safe: [48, 70], group: 'Viaje' }),
       p('speed', 'Velocidad de viaje', 0, 3, 1, 0.01, { safe: [0.5, 1.2], group: 'Viaje' }),
       p('scale', 'Escala de celda', 0.3, 3, 1, 0.01, { safe: [0.8, 1.3], group: 'Viaje' }),
       p('camX', 'Cámara horizontal', -0.8, 0.8, 0, 0.01, { safe: [-0.4, 0.4], group: 'Viaje' }),
       p('camY', 'Cámara vertical', -0.8, 0.8, 0, 0.01, { safe: [-0.3, 0.3], group: 'Viaje' }),
       p('fisheye', 'Ojo de pez', 0, 1, 0, 0.01, { safe: [0, 1], group: 'Viaje' }),
-      p('spin', 'Giro de cámara', -2, 2, 0.375, 0.005, { safe: [0.1, 0.5], group: 'Viaje' }),
-      p('radius', 'Radio de los tubos', 0.02, 0.45, 0.175, 0.005, { safe: [0.12, 0.24], group: 'Espejo fractal' }),
-      p('twist', 'Torsión con la profundidad', -2, 2, 1, 0.01, { safe: [0.7, 1.3], group: 'Espejo fractal' }),
-      p('glitch', 'Matriz rota (el “accidente”)', 0, 1, 1, 0.01, { safe: [0.7, 1], group: 'Espejo fractal' }),
-      p('planes', 'Planos entre tubos', 0, 1, 1, 0.01, { safe: [0.6, 1], group: 'Espejo fractal' }),
-      p('thick', 'Grosor de membrana', 0.003, 0.05, 0.0125, 0.0005, { safe: [0.01, 0.018], group: 'Celosía translúcida' }),
-      p('iter', 'Iteraciones', 4, 16, 13, 1, { int: true, safe: [11, 14], group: 'Nido de estrellas' }),
-      p('form', 'Forma fractal', 0.4, 0.7, 0.53, 0.005, { safe: [0.5, 0.56], group: 'Nido de estrellas' }),
-      p('fade', 'Desvanecido con la distancia', 0.5, 0.9, 0.73, 0.005, { safe: [0.7, 0.76], group: 'Nido de estrellas' }),
-      p('bubbles', 'Burbujas', 0, 1, 1, 0.01, { safe: [0.5, 1], group: 'Mar desde abajo' }),
-      p('shafts', 'Rayos de luz', 0, 2, 1, 0.01, { safe: [0.7, 1.3], group: 'Mar desde abajo' }),
+      p('spin', 'Giro de cámara / del objeto', -2, 2, 0, 0.005, { safe: [0.1, 0.4], group: 'Viaje' }),
+      p('twist', 'Torsión con la profundidad', -3, 3, 1, 0.01, { safe: [0.7, 1.3], group: 'Espacio' }),
+      p('glitch', 'Matriz rota (el “accidente”)', 0, 1, 1, 0.01, { safe: [0.7, 1], group: 'Espacio' }),
+      p('wave', 'Oleaje del espacio', 0, 2, 0, 0.01, { safe: [0, 0.6], group: 'Espacio' }),
+      p('fold', 'Plegado fractal (kaliset)', 0, 5, 0, 1, { int: true, safe: [0, 2], group: 'Espacio' }),
+      p('form', 'Forma del plegado', 0.3, 0.8, 0.53, 0.005, { safe: [0.5, 0.56], group: 'Espacio' }),
+      p('geoA', 'Geometría', 0, 9, 0, 1, { int: true, options: ['Tubos y planos (Happy Accident)', 'Celosía doble (Shane)', 'Giroide', 'Cajas', 'Toros', 'Octaedros', 'Dados', 'Marcos', 'Prismas de superfórmula', 'Oleaje'], group: 'Geometría' }),
+      p('geoB', 'Segunda geometría', 0, 10, 0, 1, { int: true, options: ['Ninguna', 'Tubos y planos (Happy Accident)', 'Celosía doble (Shane)', 'Giroide', 'Cajas', 'Toros', 'Octaedros', 'Dados', 'Marcos', 'Prismas de superfórmula', 'Oleaje'], group: 'Geometría' }),
+      p('morph', 'Transformación A → B', 0, 1, 0.5, 0.01, { safe: [0.3, 0.7], group: 'Geometría' }),
+      p('union', 'Fusión A + B', 0, 1, 0, 0.01, { safe: [0, 0.6], group: 'Geometría' }),
+      p('size', 'Tamaño del objeto', 0.05, 0.45, 0.24, 0.005, { safe: [0.18, 0.3], group: 'Geometría' }),
+      p('radius', 'Grosor (tubos, barras, láminas)', 0.02, 0.45, 0.175, 0.005, { safe: [0.12, 0.24], group: 'Geometría' }),
+      p('planes', 'Planos entre tubos', 0, 1, 1, 0.01, { safe: [0.6, 1], group: 'Geometría' }),
+      p('sfM', 'Puntas de la superfórmula', 0, 12, 5, 0.5, { safe: [3, 7], group: 'Geometría' }),
+      p('sfN', 'Curvatura de la superfórmula', 0.2, 8, 1.5, 0.05, { safe: [0.8, 3], group: 'Geometría' }),
+      p('reading', 'Lectura del rayo', 0, 3, 0, 1, { int: true, options: ['Espejo acumulado (Happy Accident)', 'Membranas de luz (Shane)', 'Nido de estrellas (kaliset)', 'Superficie sólida'], group: 'Lectura' }),
+      p('normals', 'Normales del espejo', 0, 1, 0, 1, { int: true, options: ['Rápidas', 'Precisas (más coste)'], group: 'Lectura' }),
+      p('thick', 'Grosor de membrana', 0.003, 0.05, 0.0125, 0.0005, { safe: [0.01, 0.018], group: 'Lectura' }),
+      p('iter', 'Iteraciones de estrellas', 4, 16, 13, 1, { int: true, safe: [11, 14], group: 'Lectura' }),
+      p('fade', 'Desvanecido de estrellas', 0.5, 0.9, 0.73, 0.005, { safe: [0.7, 0.76], group: 'Lectura' }),
+      p('tighten', 'Estrellas ceñidas a la geometría', 0, 1, 0, 0.01, { safe: [0, 0.6], group: 'Lectura' }),
+      p('shafts', 'Rayos de luz', 0, 2, 0, 0.01, { safe: [0, 1], group: 'Extras' }),
+      p('bubbles', 'Burbujas', 0, 1, 0, 0.01, { safe: [0, 0.8], group: 'Extras' }),
     ],
   },
   field: {
@@ -853,132 +865,179 @@ vec2 sx_bubble(vec2 uv,float sc,float T){
   float size=sx_noise(c1)*.07+.01; vec2 pos=vec2(sx_noise(vec2(t,c1.y*64.1))*.8+.1,.5);
   return length(st-pos)<size?(st+pos)*vec2(.1,.2)*mask:vec2(0.);
 }
-Hit shapeAccum(vec2 p,float i,float t,float px,float kind,float steps,float speed,float sc,float camX,float camY,float fe,float spin,
-               float rad,float twist,float glitch,float planes,float thick,float iter,float form,float fade,float bub,float shafts){
-  kind=floor(kind+.5);
-  float T=t*speed;
-  float I=0., tw=0., ry=0., sp=0., bw=0.;
-  vec2 uv=p+vec2(camX,camY);
-  float jit=sx_hash(p*1013.+fract(t*7.13))-.5;           // per-pixel start dither (hides banding)
-  if(kind<.5){
-    // Mirror "Happy Accident" (CC0): repeated tubes + planes, space twisted by depth with deliberately broken matrices
-    vec3 dir=normalize(vec3(uv,1.-fe*dot(uv,uv)*.5));
-    vec3 vd=normalize(vec3(p,1.));
-    vec3 L=normalize(vec3(.3,.5,1.));
-    float z=jit;
-    for(int k=0;k<120;k++){
-      if(float(k)>=steps) break;
-      vec4 P=vec4(z*dir,.1*T); P.z+=T;
-      vec4 q=P;
-      P.xy*=mat2(cos(2.+q.z*twist+vec4(0,11,33,0)));
-      P.xy=mix(P.xy,P.xy*mat2(cos(q+vec4(0,11,33,0))),glitch);
-      vec3 f=fract(P.xyz/sc)-.5, a=abs(f);
-      float cyl=length(a.xy)-rad, pl=min(a.x,a.y)+1e-3+(1.-planes)*2.;
-      float inner=min(cyl,pl);
-      float d=(abs(inner)+1e-3)*sc;
-      vec3 nn=cyl<pl?vec3(a.xy/max(length(a.xy),1e-4),0.):(a.x<a.y?vec3(1.,0.,0.):vec3(0.,1.,0.));
-      nn*=sign(f+1e-6)*sign(inner);
-      vec3 rf=reflect(vd,nn);
-      float w=1./d;
-      I+=w; tw+=w*(.5*q.z+length(P.xyz-q.xyz)); ry+=w*rf.y;
-      sp+=w*pow(max(dot(rf,L),0.),32.); bw+=w/(.5+2.*dot(q.xy,q.xy));
-      z+=.6*d;
-    }
-    I=max(I,1e-4);
-    Hit h; h.w=-1.; h.m=I/2e4*(77./max(steps,1.)); h.t=tw/I/TAU; h.n=vec3(0.,ry/I,1.); h.g=vec2(sp/I,bw/I);
-    h.cov=1.; h.sd=-1.; h.dc=1.; h.v=0.; return h;
+float sx_sfr(float a,float m,float n){ float e=n*.85+.3; return pow(pow(abs(cos(m*a*.25)),e)+pow(abs(sin(m*a*.25)),e),-1./max(n,.05)); }
+float sx_seaH(vec2 xz,float T){ vec2 uv=xz+T*.5; float amp=.6,v=0.; for(int i=0;i<3;i++){ v+=sx_seaOct(uv)*amp; amp*=.3; uv*=2.; } return v; }
+// geometry library. P: cell units (already divided by the cell scale). rep: object geometries repeat per cell
+float sx_geo(vec3 P,float g,float rep,float sz,float rad,float planes,float sm,float sn,float T,inout float tag){
+  if(g<.5){ vec3 a=abs(fract(P)-.5); return min(length(a.xy)-rad,min(a.x,a.y)+1e-3+(1.-planes)*2.); }
+  if(g<1.5) return sx_shL(P);
+  if(g<2.5) return (abs(dot(sin(P*TAU),cos(P.yzx*TAU)))-rad*2.)/(TAU*1.6);
+  if(g>8.5) return (.55+sx_seaH(P.xz*1.2,T)*.25-P.y)*.45;
+  vec3 c=P;
+  if(rep<.5){ vec3 id=floor(P+.5); c=P-id; tag=fract(dot(id,vec3(.13,.29,.41))); }
+  if(g<3.5) return sx_rbox(c,vec3(sz),sz*.25);
+  if(g<4.5) return length(vec2(length(c.xz)-sz,c.y))-sz*clamp(rad*2.,.05,.9);
+  if(g<5.5){ vec3 a=abs(c); return (a.x+a.y+a.z-sz*1.35)*.57735; }
+  if(g<6.5){ float tg; return sx_vol(c,1.,sz,.25,.1,3.,T,tg); }
+  if(g<7.5){ vec3 q=abs(c)-sz; float e=sz*clamp(rad,.03,.6)*.5; vec3 w=abs(q+e)-e;
+    return min(min(length(max(vec3(q.x,w.y,w.z),0.))+min(max(q.x,max(w.y,w.z)),0.),
+                   length(max(vec3(w.x,q.y,w.z),0.))+min(max(w.x,max(q.y,w.z)),0.)),
+                   length(max(vec3(w.x,w.y,q.z),0.))+min(max(w.x,max(w.y,q.z)),0.)); }
+  float r=sz*sx_sfr(atan(c.y,c.x),sm,sn);
+  return max((length(c.xy)-r)*.6,abs(c.z)-sz*clamp(rad*2.,.05,1.));
+}
+// distance in already-warped world space: fold → repetition → A/B blend
+float sx_accD(vec3 W,float sc,float fold,float form,float rep,float gA,float gB,float morph,float uni,float sz,float rad,float planes,float sm,float sn,float T,out float tag){
+  vec3 P=W/sc; float dr=1.;
+  if(fold>.5&&rep<.5) P=fract(P+.5)-.5;            // fold inside each cell, not across the whole journey
+  for(int k=0;k<5;k++){ if(float(k)>=fold) break; float m2=max(dot(P,P),.05); P=abs(P)/m2-form; dr/=m2; }
+  tag=0.;
+  float dA=sx_geo(P,gA,rep,sz,rad,planes,sm,sn,T,tag), d=dA;
+  if(gB>.5){
+    float tb=0.; float dB=sx_geo(P,gB-1.,rep,sz,rad,planes,sm,sn,T,tb);
+    float k=.12; float h=clamp(.5+.5*(dB-dA)/k,0.,1.); float su=mix(dB,dA,h)-k*h*(1.-h);
+    d=mix(mix(dA,dB,morph),su,uni); tag=mix(tag,tb,morph);
   }
-  if(kind<1.5){
-    // Transparent lattice (after Shane): thin membranes of a two-level lattice, lit by a point light that travels along
-    vec3 rd=normalize(vec3(uv,(1.-dot(uv,uv)*.5*fe)*.5));
-    vec3 ro=vec3(0.,0.,T*1.5);
-    vec2 a=sin(vec2(1.5707963,0.)+T*spin);
-    mat2 M=mat2(a,-a.y,a.x);
-    rd.xz=M*rd.xz; rd.xy=M*rd.xy;
-    vec3 lp=vec3(0.,1.,4.); lp.xz=M*lp.xz; lp.xy=M*lp.xy; lp+=ro;
-    float tt=(.5+jit)*.35, layers=0.;
-    for(int k=0;k<120;k++){
-      if(float(k)>=steps||layers>31.||I+sp>1.||tt>16.) break;
-      vec3 q=ro+rd*tt;
-      float d=sx_shL(q/sc)*sc;
+  return d/dr*sc;
+}
+Hit shapeAccum(vec2 p,float i,float t,float px,float rep,float steps,float speed,float sc,float camX,float camY,float fe,float spin,
+               float twist,float glitch,float wave,float fold,float form,
+               float gA,float gB,float morph,float uni,float sz,float rad,float planes,float sm,float sn,
+               float reading,float nrm,float thick,float iter,float fade,float tighten,float shafts,float bub){
+  rep=floor(rep+.5); fold=floor(fold+.5); gA=floor(gA+.5); gB=floor(gB+.5); reading=floor(reading+.5);
+  float T=t*speed;
+  vec2 uv=p+vec2(camX,camY);
+  if(bub>0.) uv+=(sx_bubble(uv,12.,T)+sx_bubble(uv,24.,T))*bub;
+  float jit=sx_hash(p*1013.+fract(t*7.13))-.5;
+  bool single=rep>.5;
+  // camera: travelling forward through the repetition, or orbiting a single object
+  vec3 ro, rd;
+  mat3 R=mat3(1.);
+  if(single){
+    ro=vec3(0.,0.,-2.2); rd=normalize(vec3(uv,2.2-fe*dot(uv,uv)));
+    R=sx_rY(spin*T+.6)*sx_rX(.45+.15*sin(T*.7));
+  } else {
+    ro=vec3(0.,0.,T); rd=normalize(vec3(uv,1.-fe*dot(uv,uv)*.5));
+    if(spin!=0.){ vec2 a=sin(vec2(1.5707963,0.)+T*spin); mat2 M=mat2(a,-a.y,a.x); rd.xz=M*rd.xz; rd.xy=M*rd.xy; }
+  }
+  vec3 vd=normalize(vec3(p,1.)), L=normalize(vec3(.3,.5,1.));
+  float I=0., tw=0., ry=0., sp=0., bw=0., tag=0.;
+  float z=single?max(2.2-sz*3.,0.)+jit*.02:jit;
+  float dmin=1e9; bool hit=false; vec3 hn=vec3(0.,0.,1.); float hz=0.;
+  float layers=0.; vec3 lp=single?vec3(.8,1.,-1.5):ro+vec3(0.,1.,4.);
+  float s=.1+jit*.02, fd=1.; vec3 v=vec3(0.);
+  float stepsN=reading>1.5&&reading<2.5?clamp(floor(steps/3.),6.,20.):steps;
+  for(int k=0;k<120;k++){
+    if(float(k)>=stepsN) break;
+    float zz=reading>1.5&&reading<2.5?s*(single?1.5:3.)+(single?max(2.2-sz*3.,0.):0.):z;
+    vec3 pos=ro+rd*zz;
+    // ---- space: depth twist, the "broken" matrix, swell
+    vec3 W=single?R*pos:pos;
+    vec4 q=vec4(W,.1*T);
+    W.xy*=mat2(cos(twist*(2.+q.z)+vec4(0,11,33,0)));   // twist 1 = the original (2 + depth)
+    W.xy=mix(W.xy,W.xy*mat2(cos(q+vec4(0,11,33,0))),glitch);
+    if(wave>0.) W.y+=wave*(sx_seaH(W.xz*.8,T)-.55)*.6;
+    float tg;
+    float d=sx_accD(W,sc,fold,form,rep,gA,gB,morph,uni,sz,rad,planes,sm,sn,T,tg);
+    if(reading<.5){
+      // Happy Accident: every step adds light ∝ 1/d, the ray never stops
+      vec3 n;
+      if(nrm>.5){ vec2 e=vec2(.002*sc,0.); float t2;
+        n=normalize(vec3(sx_accD(W+e.xyy,sc,fold,form,rep,gA,gB,morph,uni,sz,rad,planes,sm,sn,T,t2),
+                         sx_accD(W+e.yxy,sc,fold,form,rep,gA,gB,morph,uni,sz,rad,planes,sm,sn,T,t2),
+                         sx_accD(W+e.yyx,sc,fold,form,rep,gA,gB,morph,uni,sz,rad,planes,sm,sn,T,t2))-d);
+      } else if(gA<.5&&gB<.5&&fold<.5){
+        vec3 f=fract(W/sc)-.5, a=abs(f); float cyl=length(a.xy)-rad, pl=min(a.x,a.y)+1e-3+(1.-planes)*2.;
+        n=(cyl<pl?vec3(a.xy/max(length(a.xy),1e-4),0.):(a.x<a.y?vec3(1.,0.,0.):vec3(0.,1.,0.)))*sign(f+1e-6)*sign(min(cyl,pl));
+      } else n=normalize((single?W:fract(W/sc)-.5)+1e-5);
+      float ad=abs(d)+1e-3*sc;
+      // geometries other than the original tubes get a softer peak: rays that crawl along a surface
+      // would otherwise add wildly different amounts per pixel (speckle)
+      float pk=(gA<.5&&gB<.5&&fold<.5)?0.:3e-3*sc;
+      vec3 rf=reflect(vd,n); float w=1./(ad+pk);
+      I+=w; tw+=w*(.5*q.z+length(W-q.xyz)+tg*2.); ry+=w*rf.y;
+      sp+=w*pow(max(dot(rf,L),0.),32.); bw+=w/(.5+2.*dot(q.xy,q.xy));
+      z+=.6*ad+pk*.5;
+    } else if(reading<1.5){
+      // Shane: only a thin shell around the surface glows, lit by a point light
+      if(layers>31.||I+sp>1.||z>16.) break;
       float aD=(thick-abs(d)*31./32.)/thick;
       if(aD>0.){
-        vec2 e=vec2(.01,0.);
-        vec3 sn=normalize(vec3(d-sx_shL((q-e.xyy)/sc)*sc,d-sx_shL((q-e.yxy)/sc)*sc,d-sx_shL((q-e.yyx)/sc)*sc))*sign(d);
-        vec3 ld=lp-q; float lD=max(length(ld),.001); ld/=lD;
-        float s=pow(max(dot(reflect(-ld,sn),-rd),0.),8.);
-        float l=max(dot(ld,sn),0.);
-        float fr=pow(max(1.-max(0.,dot(-rd,sn)),0.),5.);
+        vec2 e=vec2(.01*sc,0.); float t2;
+        vec3 sn2=normalize(vec3(sx_accD(W+e.xyy,sc,fold,form,rep,gA,gB,morph,uni,sz,rad,planes,sm,sn,T,t2),
+                                sx_accD(W+e.yxy,sc,fold,form,rep,gA,gB,morph,uni,sz,rad,planes,sm,sn,T,t2),
+                                sx_accD(W+e.yyx,sc,fold,form,rep,gA,gB,morph,uni,sz,rad,planes,sm,sn,T,t2))-d)*sign(d);
+        vec3 ld=lp-W; float lD=max(length(ld),.001); ld/=lD;
+        float spc=pow(max(dot(reflect(-ld,sn2),-rd),0.),8.);
+        float l=max(dot(ld,sn2),0.);
+        float fr=pow(max(1.-max(0.,dot(-rd,sn2)),0.),5.);
         float att=aD/(1.+lD*.25+lD*lD*.05)*.2;
-        I+=(l+.02+fr*.1)*att; sp+=s*att; ry+=sn.y*att;
+        I+=(l+.02+fr*.1)*att; sp+=spc*att; ry+=sn2.y*att; tw+=tg*att;
         layers++;
       }
-      tt+=max(abs(d)*.75,thick*.25);
-    }
-    tt=min(tt,16.); float fg=exp(-.025*tt*tt); I*=fg; sp*=fg;
-    Hit h; h.w=-1.; h.m=I+sp; h.t=clamp(.25+sp/max(I+sp,1e-4)*.8+.2*(I+sp),0.,1.);
-    h.n=vec3(0.,ry/max(I,1e-4),1.); h.g=vec2(sp/max(I+sp,1e-4),1.);
-    h.cov=1.; h.sd=-1.; h.dc=1.; h.v=0.; return h;
-  }
-  if(kind<2.5){
-    // Star Nest (kaliset volumetric, after Pablo Roman Andrioli)
-    vec3 dir=vec3(uv*.8,1.);
-    mat2 r1=sx_rot(T*.05*spin+.5), r2=sx_rot(.8+T*.03*spin);
-    dir.xz=r1*dir.xz; dir.xy=r2*dir.xy;
-    vec3 from=vec3(1.,.5,.5)+vec3(T*.02,T*.01,-2.); from.xz=r1*from.xz; from.xy=r2*from.xy;
-    float s=.1+jit*.02, fd=1.; vec3 v=vec3(0.);
-    float vs=clamp(floor(steps/3.),6.,20.), tile=.85*sc;
-    mat2 rr=sx_rot(T*.01);
-    for(int r=0;r<20;r++){
-      if(float(r)>=vs) break;
-      vec3 q=from+s*dir*.5;
-      q=abs(vec3(tile)-mod(q,vec3(tile*2.)));
-      float pa=0.,a=0.;
-      for(int k=0;k<16;k++){
-        if(float(k)>=iter) break;
-        q=abs(q)/dot(q,q)-form; q.xy*=rr;
-        a+=abs(length(q)-pa); pa=length(q);
-      }
+      z+=max(abs(d)*.75,thick*.25);
+    } else if(reading<2.5){
+      // Star Nest: kaliset orbit density at fixed steps, optionally hugging the geometry
+      vec3 kq=W*.35+vec3(1.,.5,.5);
+      float tile=.85;
+      kq=abs(vec3(tile)-mod(kq,vec3(tile*2.)));
+      float pa=0.,a=0.; mat2 rr=sx_rot(T*.01);
+      for(int j=0;j<16;j++){ if(float(j)>=iter) break; kq=abs(kq)/dot(kq,kq)-.53; kq.xy*=rr; a+=abs(length(kq)-pa); pa=length(kq); }
       float dm=max(0.,.3-a*a*.001);
       a*=a*a;
-      if(r>6) fd*=1.3-dm;
-      v+=fd;
-      v+=vec3(s,s*s,s*s*s*s)*a*.0015*fd;
+      a*=mix(1.,exp(-abs(d)*12./sc)*3.,tighten);
+      if(k>6) fd*=1.3-dm;
+      v+=fd; v+=vec3(s,s*s,s*s*s*s)*a*.0015*fd;
       fd*=fade; s+=.1;
+    } else {
+      // solid surface: sphere tracing (distances are bent by the space ops, so short steps)
+      dmin=min(dmin,abs(d)/max(z,.05));
+      if(abs(d)<.0015*z+.0005){
+        hit=true; hz=z; tag=tg;
+        vec2 e=vec2(.002*sc,0.); float t2;
+        hn=normalize(vec3(sx_accD(W+e.xyy,sc,fold,form,rep,gA,gB,morph,uni,sz,rad,planes,sm,sn,T,t2),
+                          sx_accD(W+e.yxy,sc,fold,form,rep,gA,gB,morph,uni,sz,rad,planes,sm,sn,T,t2),
+                          sx_accD(W+e.yyx,sc,fold,form,rep,gA,gB,morph,uni,sz,rad,planes,sm,sn,T,t2))-d);
+        break;
+      }
+      z+=max(d*.6,.002);
+      if(z>(single?5.:14.)) break;
     }
+  }
+  Hit h; h.w=-1.; h.cov=1.; h.sd=-1.; h.dc=1.; h.v=0.;
+  if(reading<.5){
+    I=max(I,1e-4);
+    h.m=I/2e4*(77./max(steps,1.)); h.t=tw/I/TAU; h.n=vec3(0.,ry/I,1.); h.g=vec2(sp/I,bw/I);
+  } else if(reading<1.5){
+    float fg=exp(-.025*z*z); I*=fg; sp*=fg;
+    h.m=I+sp; h.t=clamp(.25+sp/max(I+sp,1e-4)*.8+.2*(I+sp)+tw*.3,0.,1.);
+    h.n=vec3(0.,ry/max(I,1e-4),1.); h.g=vec2(sp/max(I+sp,1e-4),1.);
+  } else if(reading<2.5){
     v=mix(vec3(length(v)),v,.85)*.01;
     float lum=dot(v,vec3(.3,.45,.25));
-    Hit h; h.w=-1.; h.m=lum*1.6; h.t=clamp(v.z/max(v.x,1e-4)*.5,0.,1.);
-    h.n=vec3(0.,.4,1.); h.g=vec2(clamp(lum-.6,0.,1.)*.5,1.);
-    h.cov=1.; h.sd=-1.; h.dc=1.; h.v=0.; return h;
+    h.m=lum*1.6; h.t=clamp(v.z/max(v.x,1e-4)*.5,0.,1.); h.n=vec3(0.,.4,1.); h.g=vec2(clamp(lum-.6,0.,1.)*.5,1.);
+  } else {
+    if(hit){
+      vec3 rdw=single?R*rd:rd;
+      float dif=max(dot(hn,normalize(vec3(.4,.7,-.6))),0.), fr=pow(1.-abs(dot(hn,rdw)),4.);
+      vec3 rf=reflect(rdw,hn);
+      float fg=exp(-.012*hz*hz/(sc*sc));
+      h.m=(.18+.7*dif+fr*.5)*fg; h.t=clamp(.45+.35*hn.y+.15*hn.x+tag*.3,0.,1.);
+      h.n=vec3(0.,rf.y,1.); h.g=vec2(pow(max(dot(rf,normalize(vec3(.4,.7,-.6))),0.),24.)*fg,1.);
+    } else {
+      float gl=exp(-dmin*60.)*.6;
+      h.m=gl; h.t=.85; h.n=vec3(0.,.5,1.); h.g=vec2(0.,1.);
+    }
   }
-  // Sea from below (after greenbird10): heightfield found by bisection, refraction glint, light shafts, bubbles
-  vec2 su=uv*vec2(.9,1.);
-  if(bub>0.) su+=(sx_bubble(su,12.,T)+sx_bubble(su,24.,T))*bub;
-  vec3 ro=vec3(0.,0.,2.), lpos=vec3(8.,3.,-3.);
-  vec3 rd=normalize(vec3(su,-1.));
-  float l=0., r=26., dist=1e6;
-  for(int k=0;k<16;k++){
-    float mid=(r+l)*.5; float mm=sx_sea(ro+rd*mid,T);
-    dist=min(dist,abs(mm));
-    if(mm>0.) l=mid; else r=mid;
-    if(r-l<.002) break;
+  if(shafts>0.){
+    // light shafts from the sea, over any combination
+    vec2 st=sx_rot(-.2)*uv; float tm=T/16.;
+    float shf=(sx_fbm(vec2(st.x*2.+200.+tm,st.y*.25),5.,.4)+sx_fbm(vec2(st.x*2.+200.-tm,st.y*.25),5.,.4))/1.5;
+    float mask=pow(clamp(1.-abs(uv.y-.15),0.,1.)*.49+.5,2.)*(clamp(1.-abs(uv.x+.2),0.,1.)*.49+.5);
+    shf=pow(shf*mask,2.)*shafts;
+    h.m+=shf*.5; h.t=mix(h.t,1.,clamp(shf,0.,1.)*.5);
   }
-  vec3 hp=ro+rd*l; float ee=.004;
-  vec3 nrm=normalize(vec3(sx_sea(hp+vec3(ee,0.,0.),T),ee,sx_sea(hp+vec3(0.,0.,ee),T)));
-  float dif=dot(nrm,rd)*.5+.5;
-  vec3 rf=normalize(refract(hp-lpos,nrm,.05));
-  float refr=clamp(dot(rf,rd),0.,1.);
-  float lum=.15+.45*dif+.6*pow(dif,12.)+.35*pow(refr,1.5);
-  lum=mix(lum,.12,pow(clamp(dist,0.,1.),.2));
-  // light shafts
-  vec2 st=sx_rot(-.2)*su; float tm=T/16.;
-  float sh=(sx_fbm(vec2(st.x*2.+200.+tm,st.y*.25),5.,.4)+sx_fbm(vec2(st.x*2.+200.-tm,st.y*.25),5.,.4))/1.5;
-  float mask=pow(clamp(1.-abs(su.y-.15),0.,1.)*.49+.5,2.)*(clamp(1.-abs(su.x+.2),0.,1.)*.49+.5);
-  sh=pow(sh*mask,2.)*shafts;
-  Hit h; h.w=-1.; h.m=1.+sh*.6; h.t=clamp(lum+sh*.5,0.,1.);
-  h.n=vec3(0.,nrm.y,1.); h.g=vec2(pow(refr,6.)*.4,1.);
-  h.cov=1.; h.sd=-1.; h.dc=1.; h.v=0.; return h;
+  return h;
 }`,
   field: /* glsl */ `
 // Procedural field: fBm with nested domain warp (Quilez), drifting. Value f in ~0..1.

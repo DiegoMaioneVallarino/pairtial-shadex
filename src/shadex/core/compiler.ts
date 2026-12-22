@@ -480,7 +480,9 @@ vec3 sx_finish(vec3 c,vec2 fc){
   const pkVec = Math.max(1, Math.ceil(nf / 4)), pcVec = Math.max(1, nc);
   const decls = mode === 'runtime' ? `uniform vec4 u_pk[${pkVec}];\nuniform vec3 u_pc[${pcVec}];` : '';
   const visible = scene.layers.filter(l => l.visible || hitSources.has(l.id));
-  const shapeTypes = new Set(visible.flatMap(l => l.morph?.to ? [l.shape.type, l.morph.to] : [l.shape.type]));
+  const usedTypes = new Set(visible.flatMap(l => l.morph?.to ? [l.shape.type, l.morph.to] : [l.shape.type]));
+  // Viaje fractal reuses the 3D helpers (rotations, rounded box, dice) of Volumen 3D: emit those first
+  const shapeTypes = new Set<string>([...(usedTypes.has('accum') ? ['volume'] : []), ...usedTypes]) as Set<typeof scene.layers[number]['shape']['type']>;
 
   const source = `// Shadex 0.2 — "${safeComment(scene.name)}"
 // Generated shader. Shadertoy-compatible: paste into the Image tab.
