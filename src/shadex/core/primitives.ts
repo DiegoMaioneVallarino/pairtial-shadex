@@ -19,6 +19,8 @@ export interface ParamDef {
   angle?: boolean;
   /** sub-heading in the inspector */
   group?: string;
+  /** enumerated integer parameter: the editor shows a select with these labels (value = index) */
+  options?: string[];
 }
 
 export interface PrimitiveDef {
@@ -30,7 +32,7 @@ export interface PrimitiveDef {
 const p = (key: string, label: string, min: number, max: number, def: number, step = 0.01, extra: Partial<ParamDef> = {}): ParamDef =>
   ({ key, label, min, max, step, default: def, ...extra });
 
-export const SHAPES: Record<ShapeType, PrimitiveDef & { instanced: boolean }> = {
+export const SHAPES: Record<ShapeType, PrimitiveDef & { instanced: boolean; maxInstances?: number }> = {
   circle: {
     label: 'Círculo', hint: 'Disco plano 2D: la luz le da volumen', instanced: false,
     params: [p('radius', 'Radio', 0.03, 0.9, 0.32, 0.005, { safe: [0.2, 0.42] })],
@@ -51,6 +53,16 @@ export const SHAPES: Record<ShapeType, PrimitiveDef & { instanced: boolean }> = 
       p('roundness', 'Redondeo', 0, 0.3, 0.04, 0.005, { safe: [0, 0.1] }),
     ],
   },
+  superformula: {
+    label: 'Superfórmula', hint: 'Una fórmula, infinitas siluetas: estrellas, flores, gotas, conchas', instanced: false,
+    params: [
+      p('size', 'Tamaño', 0.05, 0.8, 0.3, 0.005, { safe: [0.2, 0.36] }),
+      p('m', 'Simetría', 1, 16, 5, 1, { int: true, safe: [3, 8] }),
+      p('n1', 'Redondez', 0.1, 12, 2, 0.05, { safe: [0.6, 4] }),
+      p('n2', 'Pétalo', 0.1, 12, 4, 0.05, { safe: [1, 6] }),
+      p('n3', 'Contrapétalo', 0.1, 12, 4, 0.05, { safe: [1, 6] }),
+    ],
+  },
   ribbon: {
     label: 'Cinta', hint: 'Bandas onduladas que se tuercen: seda, luz, aurora', instanced: true,
     params: [
@@ -62,6 +74,8 @@ export const SHAPES: Record<ShapeType, PrimitiveDef & { instanced: boolean }> = 
       p('twist', 'Torsión', 0, 1, 0.6, 0.01),
       p('speed', 'Velocidad', 0, 2, 0.25, 0.01, { safe: [0.05, 0.5] }),
       p('seed', 'Variante', 0, 100, 1, 1, { int: true }),
+      p('extent', 'Extensión', 0.05, 3, 3, 0.01, { safe: [3, 3] }),
+      p('taper', 'Afinado en las puntas', 0, 1, 0, 0.01, { safe: [0, 0] }),
     ],
   },
   arc: {
@@ -96,6 +110,40 @@ export const SHAPES: Record<ShapeType, PrimitiveDef & { instanced: boolean }> = 
       p('speed', 'Velocidad', 0, 2, 0.35, 0.01, { safe: [0.1, 0.7] }),
     ],
   },
+  hopf: {
+    label: 'Fibración de Hopf', hint: 'Círculos entrelazados de la 3-esfera, proyectados: toros de anillos que giran', instanced: true, maxInstances: 64,
+    params: [
+      p('count', 'Fibras', 1, 64, 32, 1, { int: true, safe: [18, 40] }),
+      p('rings', 'Anillos de latitud', 1, 4, 2, 1, { int: true, safe: [1, 3] }),
+      p('latitude', 'Latitud', 0.2, 2.6, 0.95, 0.01, { safe: [0.75, 1.25] }),
+      p('spread', 'Separación de latitudes', 0, 1.2, 0.35, 0.01, { safe: [0.2, 0.45] }),
+      p('size', 'Tamaño', 0.03, 0.6, 0.13, 0.005, { safe: [0.1, 0.16] }),
+      p('thickness', 'Grosor', 0.0005, 0.03, 0.003, 0.0005, { safe: [0.002, 0.0045] }),
+      p('tilt', 'Inclinación', -1.6, 1.6, 0.6, 0.01, { safe: [0.3, 1] }),
+      p('spin', 'Giro', -2, 2, 0.15, 0.01, { safe: [-0.3, 0.3] }),
+      p('flow', 'Flujo de fibras', -2, 2, 0.1, 0.01, { safe: [-0.2, 0.2] }),
+      p('depth', 'Profundidad (atenuación)', 0, 1, 0.65, 0.01, { safe: [0.4, 0.8] }),
+    ],
+  },
+  knot: {
+    label: 'Nudo / curva 3D', hint: 'Nudos tóricos y Lissajous en 3D con cruces por delante y por detrás', instanced: false,
+    params: [
+      p('family', 'Familia', 0, 1, 0, 1, { int: true, options: ['Nudo tórico (p, q)', 'Lissajous 3D'] }),
+      p('p', 'p', 1, 9, 3, 1, { int: true, safe: [2, 5] }),
+      p('q', 'q', 1, 9, 2, 1, { int: true, safe: [2, 5] }),
+      p('c', 'c (Lissajous)', 1, 9, 3, 1, { int: true, safe: [1, 5] }),
+      p('size', 'Tamaño', 0.05, 0.8, 0.26, 0.005, { safe: [0.2, 0.32] }),
+      p('tube', 'Proporción del tubo', 0.1, 0.8, 0.42, 0.01, { safe: [0.3, 0.55] }),
+      p('thickness', 'Grosor', 0.001, 0.06, 0.012, 0.0005, { safe: [0.006, 0.02] }),
+      p('tilt', 'Inclinación', -1.6, 1.6, 0.5, 0.01, { safe: [0.2, 0.9] }),
+      p('spin', 'Giro', -2, 2, 0.2, 0.01, { safe: [-0.35, 0.35] }),
+      p('phase', 'Fase (Lissajous)', 0, 6.283, 0.8, 0.01, { angle: true }),
+      p('segments', 'Calidad', 24, 200, 110, 2, { int: true, safe: [90, 130] }),
+      p('fillets', 'Filetes (hebras secundarias)', 0, 1.5, 0, 0.01, { safe: [0, 0] }),
+      p('turns', 'Vueltas de los filetes', 0, 12, 4, 0.5, { safe: [2, 6] }),
+      p('colorBy', 'Color según', 0, 2, 0, 1, { int: true, options: ['Recorrido', 'Altura', 'Profundidad'] }),
+    ],
+  },
   particles: {
     label: 'Partículas', hint: 'Polvo de estrellas y destellos', instanced: false,
     params: [
@@ -105,6 +153,26 @@ export const SHAPES: Record<ShapeType, PrimitiveDef & { instanced: boolean }> = 
       p('twinkle', 'Destello', 0, 1, 0.6, 0.01),
       p('speed', 'Deriva', 0, 1, 0.05, 0.01, { safe: [0, 0.15] }),
       p('seed', 'Variante', 0, 100, 5, 1, { int: true }),
+      p('spikes', 'Destellos de difracción', 0, 2, 0, 0.01, { safe: [0, 0] }),
+    ],
+  },
+  field: {
+    label: 'Campo procedural', hint: 'Ruido fractal con distorsión: nebulosas, humo, mármol, horizontes. El umbral recorta una isolínea',
+    instanced: false,
+    params: [
+      p('scale', 'Escala', 0.3, 12, 2.5, 0.05, { safe: [1.5, 4], group: 'Ruido' }),
+      p('octaves', 'Octavas (detalle)', 1, 8, 5, 1, { int: true, safe: [4, 6], group: 'Ruido' }),
+      p('gain', 'Rugosidad', 0.3, 0.75, 0.5, 0.01, { safe: [0.45, 0.55], group: 'Ruido' }),
+      p('warp', 'Distorsión', 0, 2, 0.6, 0.01, { safe: [0.3, 1], group: 'Distorsión' }),
+      p('stages', 'Etapas de distorsión', 0, 2, 1, 1, { int: true, options: ['Ninguna', 'Una', 'Dos (anidada)'], group: 'Distorsión' }),
+      p('speed', 'Deriva', 0, 1, 0.05, 0.005, { safe: [0.02, 0.12], group: 'Distorsión' }),
+      p('level', 'Umbral (isolínea)', -1, 1.5, -1, 0.01, { safe: [-1, -1], group: 'Forma' }),
+      p('contrast', 'Contraste', 0.2, 4, 1.2, 0.01, { safe: [0.8, 1.8], group: 'Forma' }),
+      p('relief', 'Relieve', 0, 4, 1, 0.01, { safe: [0.5, 1.6], group: 'Forma' }),
+      p('bias', 'Gradiente direccional', -3, 3, 0, 0.01, { safe: [-0.5, 0.5], group: 'Forma' }),
+      p('biasAngle', 'Dirección del gradiente', 0, 6.283, 1.571, 0.01, { angle: true, group: 'Forma' }),
+      p('seed', 'Variante', 0, 100, 7, 1, { int: true, group: 'Forma' }),
+      p('biasShape', 'Forma del gradiente', 0, 1, 0, 1, { int: true, options: ['Lineal (horizonte)', 'Radial (anillo)'], group: 'Forma' }),
     ],
   },
 };
@@ -152,6 +220,7 @@ export const SHADES: Record<ShadeType, PrimitiveDef> = {
       p('fill', 'Relleno', 0, 1, 0.3, 0.01, { safe: [0.05, 0.5] }),
       p('halo', 'Halo', 0, 2, 0.5, 0.01, { safe: [0.2, 0.9] }),
       p('edge', 'Borde', 0, 2, 0.6, 0.01, { safe: [0.2, 1.2] }),
+      p('falloff', 'Caída del halo', 0, 2, 0, 1, { int: true, options: ['Exponencial (suave)', '1/x (larga, tipo neón)', '1/x² (física)'] }),
     ],
   },
   silk: {
@@ -218,27 +287,34 @@ vec2 sx_warp(vec2 p,float amt,float sc,float sp,float t){
 }
 mat2 sx_rot(float a){ float c=cos(a),s=sin(a); return mat2(c,s,-s,c); }
 // Distort filters, in layer space: swirl (twist), bend, wave, inflate/pinch
-vec2 sx_deform(vec2 p,float t,float tw,float twr,float bend,float wv,float wf,float ws,float pinch){
+vec2 sx_deform(vec2 p,float t,float tw,float twr,float bend,float wv,float wf,float ws,float pinch,float polar,float pk,float lens){
+  if(lens!=0.){ float r2=max(dot(p,p),1e-5); p*=1.-sign(lens)*lens*lens/r2; }   // gravitational lens: Einstein radius = |lens|
+  // polar: (angle, radius) → horizontal bands become rings. Mirrored about the layer's x axis so there is no seam.
+  if(polar>0.){ float a=abs(atan(p.y,p.x)); vec2 q=vec2(a/PI*.9*max(pk,.01),length(p)-.3); p=mix(p,q,clamp(polar,0.,1.)); }
   if(tw!=0.){ float r=length(p); float k=max(0.,1.-r/max(twr,.01)); p=sx_rot(-tw*k*k)*p; }
   if(bend!=0.) p.y-=bend*p.x*p.x;
   if(wv!=0.) p.y+=wv*sin(p.x*wf+t*ws);
   if(pinch!=0.){ float r=length(p); p*=pow(max(r,1e-4)/.4,clamp(pinch,-.9,.9)); }
   return p;
 }
-// Easing (0 linear · 1 smooth · 2 apple: quint in-out · 3 spring: overshoot · 4 bounce)
+// Easing (0 linear · 1 smooth · 2 apple: quint in-out · 3 spring: overshoot · 4 bounce · 5 out-quart · 6 out-expo)
 float sx_ease(float x,float m){
   if(m<.5) return x;
   if(m<1.5) return x*x*(3.-2.*x);
   if(m<2.5) return x<.5?16.*x*x*x*x*x:1.-pow(-2.*x+2.,5.)*.5;
   if(m<3.5) return 1.-exp(-6.*x)*cos(9.*x)*(1.-x);
+  if(m>5.5) return x>=1.?1.:1.-pow(2.,-10.*x);
+  if(m>4.5){ float y=1.-x; return 1.-y*y*y*y; }
   float n=7.5625,d=2.75;
   if(x<1./d) return n*x*x;
   if(x<2./d){ x-=1.5/d; return n*x*x+.75; }
   if(x<2.5/d){ x-=2.25/d; return n*x*x+.9375; }
   x-=2.625/d; return n*x*x+.984375;
 }
-// Ping-pong 0→1→0 (period 2) with easing on each stretch and a rest at both ends
-float sx_anim(float ph,float hold,float m){
+// Ping-pong 0→1→0 (period 2) with easing on each stretch and a rest at both ends.
+// loop: 0→1 then restart (period 1), resting at the end — pulses, rings that expand and vanish
+float sx_anim(float ph,float hold,float m,float lp){
+  if(lp>.5){ float x=clamp(fract(ph)/max(1.-hold,1e-3),0.,1.); return sx_ease(x,m); }
   float c=fract(ph*.5)*2.;
   bool up=c<1.;
   float x=up?c:c-1.;
@@ -280,9 +356,74 @@ Hit sx_rebase(Hit o,float S2,float R2,float S,float R){
   o.g=m*o.g; o.n.xy=m*o.n.xy;
   return o;
 }
+// Boolean ops between outlines. op: 0 union · 1 subtract (a minus b) · 2 intersect. k = smoothness.
+Hit sx_smax(Hit a,Hit b,float k,float px){
+  a.sd=-a.sd; b.sd=-b.sd; a.g=-a.g; b.g=-b.g;
+  Hit r=sx_smin(a,b,k,px);
+  r.sd=-r.sd; r.g=-r.g; r.dc=max(r.sd+r.w,0.); r.cov=1.-smoothstep(-px,px,r.sd);
+  return r;
+}
+Hit sx_bool(Hit a,Hit b,float k,float px,float op){
+  if(op<.5) return sx_smin(a,b,k,px);
+  if(op<1.5){ b.sd=-b.sd; b.g=-b.g; b.n.xy=-b.n.xy; }
+  return sx_smax(a,b,k,px);
+}
+// Domain repetition. Returns the folded point; o/r = where this copy sits in the layer (for lights).
+// mode: 0 none · 1 polar · 2 grid · 3 hex
+vec2 sx_repeat(vec2 p,float mode,float cnt,float rad,float sx,float sy,float lim,out vec2 o,out float r){
+  o=vec2(0.); r=0.;
+  if(mode<.5) return p;
+  if(mode<1.5){
+    float n=max(1.,floor(cnt+.5)); float sec=TAU/n;
+    float a=atan(p.y,p.x); float k=floor((a+sec*.5)/sec);
+    r=k*sec; vec2 q=sx_rot(-r)*p; q.x-=rad;
+    o=sx_rot(r)*vec2(rad,0.);
+    return q;
+  }
+  if(mode<2.5){
+    vec2 s=max(vec2(sx,sy),vec2(1e-3)); vec2 c=floor(p/s+.5);
+    if(lim>.5) c=clamp(c,-vec2(lim),vec2(lim));
+    o=c*s; return p-o;
+  }
+  // hex: two staggered grids, keep the nearest centre
+  vec2 s=vec2(1.,1.7320508)*max(sx,1e-3);
+  vec2 c1=floor(p/s+.5), c2=floor((p-s*.5)/s+.5);
+  if(lim>.5){ c1=clamp(c1,-vec2(lim),vec2(lim)); c2=clamp(c2,-vec2(lim),vec2(lim)); }
+  vec2 o1=c1*s, o2=c2*s+s*.5;
+  o=dot(p-o1,p-o1)<dot(p-o2,p-o2)?o1:o2;
+  return p-o;
+}
+vec3 sx_hue(vec3 c,float a){
+  if(a==0.) return c;
+  const vec3 k=vec3(.57735);
+  float ca=cos(a);
+  return c*ca+cross(k,c)*sin(a)+k*dot(k,c)*(1.-ca);
+}
+vec3 sx_film(float x){ return .5+.5*cos(TAU*(vec3(0.,.33,.67)+x)); }
+mat3 sx_rot3(float tilt,float yaw){
+  float cx=cos(tilt),sx=sin(tilt),cy=cos(yaw),sy=sin(yaw);
+  return mat3(cy,0.,-sy, 0.,1.,0., sy,0.,cy)*mat3(1.,0.,0., 0.,cx,sx, 0.,-sx,cx);
+}
+
 vec3 sx_lin(vec3 c){ return pow(c,vec3(2.2)); }
 float sx_pp(float t){ return 1.-abs(fract(t*.5)*2.-1.); } // ping-pong 0..1..0
-vec3 sx_pal(vec3 a,vec3 b,vec3 c,float t){ t=sx_pp(t); t=t*t*(3.-2.*t); return t<.5?mix(a,b,t*2.):mix(b,c,t*2.-1.); }
+// palette mode, set by each layer before it shades: 0 ramp a→b→c · 1 cosine (IQ) built from the 3 colours
+float sx_PM=0., sx_PF=1., sx_PS=.33;
+vec3 sx_pal(vec3 a,vec3 b,vec3 c,float t){
+  if(sx_PM>.5){
+    vec3 w=.5+.5*cos(TAU*(sx_PF*t+vec3(0.,1.,2.)*sx_PS));
+    return mix(a+(c-a)*w,b,.2);
+  }
+  t=sx_pp(t); t=t*t*(3.-2.*t); return t<.5?mix(a,b,t*2.):mix(b,c,t*2.-1.);
+}
+// quintic value noise + fBm (smoother derivatives than the cubic one: clean relief normals)
+float sx_vn5(vec2 p){ vec2 i=floor(p),f=fract(p); vec2 u=f*f*f*(f*(f*6.-15.)+10.);
+  return mix(mix(sx_hash(i),sx_hash(i+vec2(1,0)),u.x),mix(sx_hash(i+vec2(0,1)),sx_hash(i+vec2(1,1)),u.x),u.y); }
+float sx_fbm(vec2 p,float oct,float gain){
+  float s=0.,a=.5,n=0.; mat2 m=mat2(1.6,1.2,-1.2,1.6);
+  for(int k=0;k<8;k++){ if(float(k)>=oct) break; s+=a*sx_vn5(p); n+=a; a*=gain; p=m*p+vec2(3.1,1.7); }
+  return s/max(n,1e-4);
+}
 `;
 
 const flat2D = (cov: string) => `
@@ -328,8 +469,23 @@ Hit shapePolygon(vec2 p,float i,float t,float px,float sides,float radius,float 
   h.t=.5-.5*p.y/radius;
   return h;
 }`,
+  superformula: /* glsl */ `
+float sx_sf(float a,float m,float n1,float n2,float n3){
+  float c=pow(abs(cos(m*a*.25)),n2), s=pow(abs(sin(m*a*.25)),n3);
+  return pow(max(c+s,1e-4),-1./max(n1,.05));
+}
+Hit shapeSuperformula(vec2 p,float i,float t,float px,float size,float m,float n1,float n2,float n3){
+  float l=max(length(p),1e-4); float a=atan(p.y,p.x); m=floor(m+.5);
+  float r=size*sx_sf(a,m,n1,n2,n3);
+  float e=.002; float dr=size*(sx_sf(a+e,m,n1,n2,n3)-sx_sf(a-e,m,n1,n2,n3))/(2.*e);
+  vec2 gr=p/l-vec2(-p.y,p.x)/(l*l)*dr;                  // gradient of l - r(a)
+  float sd=(l-r)/max(length(gr),1e-3);
+  vec2 g=normalize(gr+1e-6);${flat2D('1.-smoothstep(-px,px,sd)')}
+  h.t=.5-.5*p.y/max(size,1e-3);
+  return h;
+}`,
   ribbon: /* glsl */ `
-Hit shapeRibbon(vec2 p,float i,float t,float px,float cnt,float width,float freq,float amp,float spread,float twist,float speed,float seed){
+Hit shapeRibbon(vec2 p,float i,float t,float px,float cnt,float width,float freq,float amp,float spread,float twist,float speed,float seed,float extent,float taper){
   float o=(i-(cnt-1.)*.5)*spread;
   float ph=seed*1.37+i*.83;
   float a1=freq*p.x+ph+t*speed, a2=freq*1.73*p.x-ph*.7-t*speed*.63;
@@ -338,13 +494,15 @@ Hit shapeRibbon(vec2 p,float i,float t,float px,float cnt,float width,float freq
   float ta=freq*.55*p.x+ph*1.3+t*speed*.45;
   float ct=cos(ta), st=sin(ta);
   float w=width*mix(1.,.08+.92*abs(ct),twist);
+  float ue=p.x/max(extent,.01); float env=max(0.,1.-ue*ue);   // envelope: finite length, tapered tips
+  w*=mix(1.,sqrt(env),taper);
   float d=(p.y-y)/sqrt(1.+dy*dy);
   Hit h;
   h.dc=abs(d); h.w=w; h.v=clamp(d/max(w,1e-4),-1.,1.);
   h.cov=1.-smoothstep(w-px,w+px,abs(d));
   h.t=.15+.7*(.5+.5*sin(p.x*.8+ph+t*speed*.3))+(cnt>1.?(i/(cnt-1.)-.5)*.3:0.);
   h.n=normalize(vec3(-dy*.35, st*twist+h.v*.75, abs(ct)*twist+(1.-twist)+.12));
-  h.m=1.;
+  h.m=smoothstep(0.,.2,env);
   h.sd=abs(d)-w; h.g=(d<0.?-1.:1.)*vec2(-dy,1.)/sqrt(1.+dy*dy);
   return h;
 }`,
@@ -399,8 +557,149 @@ Hit shapeBlob(vec2 p,float i,float t,float px,float radius,float wobble,float lo
   h.sd=(l-1.)*r; h.g=p/max(length(p),1e-5);
   return h;
 }`,
+  hopf: /* glsl */ `
+// Hopf fibration: fibre i = circle in S3 over a base point of S2 → stereographic projection to R3 (still a circle)
+// → 3D rotation → orthographic view: an ellipse. Drawn as a tube; brightness falls off with depth.
+vec3 sx_hopfPt(vec3 b,float tau){
+  float c=max(b.z,-.985); float f=inversesqrt(2.*(1.+c));
+  vec4 x=vec4((1.+c)*cos(tau),b.x*sin(tau)-b.y*cos(tau),b.x*cos(tau)+b.y*sin(tau),(1.+c)*sin(tau))*f;
+  return x.xyz/max(1.-x.w,.02);
+}
+Hit shapeHopf(vec2 p,float i,float t,float px,float cnt,float rings,float lat,float spread,float size,float th,float tilt,float spin,float flow,float depthF){
+  float L=max(1.,floor(rings+.5)); float n=max(1.,ceil(cnt/L));
+  float j=floor(i/n), k=i-j*n;
+  float th0=clamp(lat+spread*((j+.5)/L-.5)*2.,.05,2.5);
+  float ph=TAU*k/n+t*flow+j*.7;
+  vec3 b=vec3(sin(th0)*cos(ph),sin(th0)*sin(ph),cos(th0));
+  vec3 P0=sx_hopfPt(b,0.), P1=sx_hopfPt(b,2.0943951), P2=sx_hopfPt(b,4.1887902);
+  vec3 A=P0-P2, B=P1-P2, AxB=cross(A,B);
+  vec3 C=P2+cross(dot(A,A)*B-dot(B,B)*A,AxB)/max(2.*dot(AxB,AxB),1e-6);
+  float r=length(P0-C);
+  vec3 N=normalize(AxB+1e-6);
+  mat3 M=sx_rot3(tilt,t*spin);
+  float huge=smoothstep(3.,1.7,r);   // fibres through the projection pole explode: fade them out
+  C=M*C*size; N=M*N; r*=size;
+  vec3 u=cross(N,vec3(0.,0.,1.)); u=length(u)<1e-3?vec3(1.,0.,0.):normalize(u);
+  vec3 v=cross(N,u);
+  float ra=r, rb=max(r*length(v.xy),1e-4);
+  vec2 e1=u.xy, e2=length(v.xy)>1e-4?normalize(v.xy):vec2(-u.y,u.x);
+  vec2 d=p-C.xy; vec2 q=vec2(dot(d,e1),dot(d,e2));
+  // closest point on the ellipse: Newton on the angle (robust for thin, edge-on fibres)
+  float psi=atan(q.y*ra,q.x*rb);
+  for(int it=0;it<3;it++){
+    vec2 e=vec2(ra*cos(psi),rb*sin(psi)), e1=vec2(-ra*sin(psi),rb*cos(psi));
+    float gg=dot(e-q,e1), hh=dot(e1,e1)-dot(e-q,e);
+    psi-=gg/(abs(hh)>1e-7?hh:1e-7);
+  }
+  vec2 ep=vec2(ra*cos(psi),rb*sin(psi));
+  float inside=length(q/vec2(ra,rb))<1.?-1.:1.;
+  float de=length(q-ep)*inside;
+  float z=C.z+r*(v.z*sin(psi));
+  float zn=clamp(.5+z/max(size*3.,1e-3),0.,1.);
+  float w=th*mix(.65,1.35,zn);
+  Hit h;
+  h.dc=abs(de); h.w=w; h.v=clamp(de/max(w,1e-5),-1.,1.);
+  h.cov=1.-smoothstep(w-px,w+px,abs(de));
+  vec2 gl=normalize(q-ep+1e-7); vec2 g=(e1*gl.x+e2*gl.y)*inside*sign(de+1e-9);
+  h.sd=abs(de)-w; h.g=g;
+  h.n=normalize(vec3(g*h.v,sqrt(max(0.,1.-h.v*h.v))+.15));
+  h.t=fract((j+k/n)/L+ph/TAU*.25);
+  h.m=mix(1.,mix(.25,1.,zn),depthF)*huge;
+  return h;
+}`,
+  knot: /* glsl */ `
+vec3 sx_knotPt(float s,float fam,float pp,float qq,float cc,float tube,float phase){
+  if(fam<.5){ float a=pp*s, b=qq*s; float r1=1.+tube*cos(b); return vec3(r1*cos(a),r1*sin(a),tube*sin(b))/(1.+tube); }
+  return vec3(sin(pp*s+phase),sin(qq*s),sin(cc*s+phase*.5));
+}
+// 3D curve as a polyline: nearest segment in 2D, but where strands cross the FRONT one (largest z) wins.
+Hit shapeKnot(vec2 p,float i,float t,float px,float fam,float pp,float qq,float cc,float size,float tube,float th,float tilt,float spin,float phase,float segs,float fillets,float turns,float colorBy){
+  mat3 M=sx_rot3(tilt,t*spin);
+  float n=clamp(floor(segs+.5),8.,200.);
+  pp=floor(pp+.5); qq=floor(qq+.5); cc=floor(cc+.5);
+  vec3 a=M*sx_knotPt(0.,fam,pp,qq,cc,tube,phase)*size;
+  float bestD=1e9, bestZ=-1e9, bestS=0., nearD=1e9, nearZ=0., nearS=0.; vec2 bestG=vec2(0.,1.), nearG=vec2(0.,1.);
+  float bestSd=1., nearSd=1.;
+  for(int k=1;k<=200;k++){
+    if(float(k)>n) break;
+    float s=TAU*float(k)/n;
+    vec3 b=M*sx_knotPt(s,fam,pp,qq,cc,tube,phase)*size;
+    vec2 ab=b.xy-a.xy; float hh=clamp(dot(p-a.xy,ab)/max(dot(ab,ab),1e-9),0.,1.);
+    vec2 dv=p-a.xy-ab*hh; float d=length(dv); float z=mix(a.z,b.z,hh);
+    float side=ab.x*dv.y-ab.y*dv.x<0.?-1.:1.; float sf=s-TAU/n*(1.-hh);
+    if(d<nearD){ nearD=d; nearZ=z; nearS=sf; nearG=dv; nearSd=side; }
+    // switch strand only when another one is clearly in FRONT (a real crossing), not at every joint
+    if(d<th+px){
+      float zt=th*2.5;
+      if(z>bestZ+zt || (z>bestZ-zt && d<bestD)){ bestZ=max(z,bestZ-zt*.5); bestD=d; bestS=sf; bestG=dv; bestSd=side; }
+    }
+    a=b;
+  }
+  bool fr=bestD<1e8;
+  float d=fr?bestD:nearD; float z=fr?bestZ:nearZ; float sp=fr?bestS:nearS; vec2 gv=fr?bestG:nearG; float sdn=fr?bestSd:nearSd;
+  float zn=clamp(.5+z/max(size*2.,1e-3),0.,1.);
+  float w=th*mix(.7,1.3,zn);
+  Hit h;
+  h.dc=d; h.w=w; h.v=clamp(d/max(w,1e-5),0.,1.);
+  h.cov=1.-smoothstep(w-px,w+px,d);
+  h.g=normalize(gv+1e-7); h.sd=d-w;
+  h.n=normalize(vec3(h.g*h.v,sqrt(max(0.,1.-h.v*h.v))+.1));
+  float cb=floor(colorBy+.5);
+  h.t=cb<.5?sp/TAU:cb<1.5?.5+.5*p.y/max(size,1e-3):zn;
+  h.m=mix(.45,1.,zn);
+  if(fillets>0.){
+    // three helical strands running along the tube: thin bright lines that cross over its face
+    float vs=h.v*sdn, st=0.;
+    for(int k=0;k<3;k++){
+      float ph=sp*turns*(pp+qq)*.5+float(k)*2.0943951+t*.6;
+      st+=exp(-pow((vs-.8*cos(ph))/.13,2.))*smoothstep(-.2,.4,sin(ph));
+    }
+    st=clamp(st,0.,1.)*step(h.v,.98);
+    h.t=mix(h.t,1.,st*clamp(fillets,0.,1.)); h.m*=1.+st*fillets*1.2;
+  }
+  return h;
+}`,
+  field: /* glsl */ `
+// Procedural field: fBm with nested domain warp (Quilez), drifting. Value f in ~0..1.
+float sx_fieldV(vec2 p,float t,float sc,float oct,float gain,float wp,float stg,float sp,float bias,float ba,float seed,float bs){
+  vec2 q=p*sc+vec2(seed*7.31,seed*3.17)+vec2(.3,.1)*t*sp*sc;
+  if(stg>.5){
+    // warp noise keeps only the low octaves: high ones would fold space (crumpled look) and cost a lot
+    float wo=min(oct,3.);
+    vec2 w1=vec2(sx_fbm(q+vec2(0.,t*sp*.7),wo,gain),sx_fbm(q+vec2(5.2,1.3)-t*sp*.5,wo,gain));
+    if(stg>1.5){
+      vec2 w2=vec2(sx_fbm(q+4.*w1+vec2(1.7,9.2),wo,gain),sx_fbm(q+4.*w1+vec2(8.3,2.8)+t*sp*.3,wo,gain));
+      q+=wp*4.*w2;
+    } else q+=wp*4.*w1;
+  }
+  // gradient: linear (horizons) or radial around the layer centre (rings that the noise roughens)
+  float gd=bs>.5?length(p)-.3:dot(p,vec2(cos(ba),sin(ba)));
+  return sx_fbm(q,oct,gain)+bias*gd;
+}
+Hit shapeField(vec2 p,float i,float t,float px,float sc,float oct,float gain,float wp,float stg,float sp,float level,float contrast,float relief,float bias,float ba,float seed,float bs){
+  stg=floor(stg+.5); oct=floor(oct+.5);
+  float e=.004;
+  float f0=sx_fieldV(p,t,sc,oct,gain,wp,stg,sp,bias,ba,seed,bs);
+  float fx=sx_fieldV(p+vec2(e,0.),t,sc,oct,gain,wp,stg,sp,bias,ba,seed,bs);
+  float fy=sx_fieldV(p+vec2(0.,e),t,sc,oct,gain,wp,stg,sp,bias,ba,seed,bs);
+  vec2 gr=vec2(fx-f0,fy-f0)/e;
+  float gl=max(length(gr),1e-3);
+  Hit h;
+  // isoline f = level as an outline: inside where the field is above the threshold
+  // (level-f)/|∇f| is only valid near the contour; far away, steep folds would collapse it to 0 and light up
+  // false outlines, so it never drops below a bound that grows with |level-f|
+  float lv=level-f0, lb=abs(lv)/(sc*.25+abs(bias)*.5+.2);
+  h.sd=clamp(sign(lv)*max(abs(lv)/gl,lb),-1.,1.);
+  h.g=-gr/gl;
+  h.cov=1.-smoothstep(-px,px,h.sd);
+  h.dc=abs(h.sd); h.w=.004; h.v=clamp(-h.sd/.1,0.,1.);
+  h.n=normalize(vec3(-gr*relief*.06,1.));
+  h.t=clamp(.5+(f0-.5)*contrast,0.,1.);
+  h.m=1.;
+  return h;
+}`,
   particles: /* glsl */ `
-Hit shapeParticles(vec2 p,float i,float t,float px,float density,float size,float amount,float twinkle,float speed,float seed){
+Hit shapeParticles(vec2 p,float i,float t,float px,float density,float size,float amount,float twinkle,float speed,float seed,float spikes){
   vec2 g=p*density+vec2(t*speed*density*.2,0.);
   vec2 cell=floor(g);
   vec2 rnd=sx_hash2(cell+seed*7.13);
@@ -408,13 +707,24 @@ Hit shapeParticles(vec2 p,float i,float t,float px,float density,float size,floa
   float on=step(1.-amount,sx_hash(cell*1.37+seed));
   float dd=length(f)/density;
   float w=size*.0018*(.35+rnd.x*1.3);
+  if(spikes>0.){
+    // diffraction spikes: tapered lines measured in cell units so they always fit inside the cell
+    float Ls=min(spikes*(.12+rnd.x*.2),.4);
+    vec2 fr=sx_rot(.785)*f;
+    float th=clamp(1.-abs(f.x)/Ls,0.,1.), tv=clamp(1.-abs(f.y)/Ls,0.,1.);
+    float s1=min(abs(f.y)/max(th,.01)+(1.-th)*.12, abs(f.x)/max(tv,.01)+(1.-tv)*.12);
+    float td=clamp(1.-abs(fr.x)/(Ls*.5),0.,1.), te=clamp(1.-abs(fr.y)/(Ls*.5),0.,1.);
+    float s2=min(abs(fr.y)/max(td,.01)+(1.-td)*.12, abs(fr.x)/max(te,.01)+(1.-te)*.12)+.02;
+    dd=min(dd,min(s1,s2)/density);
+  }
   float tw=mix(1.,.5+.5*sin(t*4.+rnd.y*40.),twinkle);
   Hit h;
   h.dc=dd; h.w=w; h.v=clamp(dd/max(w,1e-5),0.,1.);
   h.cov=(1.-smoothstep(w-px,w+px,dd))*on;
   h.t=rnd.y;
   h.n=vec3(0.,0.,1.);
-  float win=1.-smoothstep(.12,.42,length(f));
+  vec2 fc=abs(fract(g)-.5);
+  float win=(1.-smoothstep(.12+min(spikes,1.)*.2,.5,length(f)))*smoothstep(0.,.1,.5-max(fc.x,fc.y)); // fade before the cell border
   h.m=on*tw*win;
   h.sd=dd-w; h.g=f/max(length(f),1e-5);
   return h;
@@ -483,12 +793,18 @@ vec4 shadeLit(Hit h,vec2 wp,vec2 cw,vec3 pa,vec3 pb,vec3 pc,float t,vec4 gI,vec4
   return vec4(c,a);
 }`,
   glow: /* glsl */ `
-vec4 shadeGlow(Hit h,vec2 wp,vec2 cw,vec3 pa,vec3 pb,vec3 pc,float t,float flow,float intensity,float core,float fill,float halo,float edge){
+float sx_fall(float d,float k,float m){
+  if(m<.5) return exp(-d/k);
+  float x=k/(d+k);            // 1/x: long neon tail (bounded) · 1/x²: physical, tighter core
+  return m<1.5?x*exp(-d/(k*3.)):x*x;
+}
+vec4 shadeGlow(Hit h,vec2 wp,vec2 cw,vec3 pa,vec3 pb,vec3 pc,float t,float flow,float intensity,float core,float fill,float halo,float edge,float falloff){
   vec3 col=sx_pal(pa,pb,pc,h.t+t*flow);
   vec3 hi=mix(pc,vec3(1.),.3);
-  float line=exp(-h.dc/(h.w*.3+.0015))*core;
+  float fm=floor(falloff+.5);
+  float line=sx_fall(h.dc,h.w*.3+.0015,fm)*core;
   float body=h.cov*fill;
-  float hal=exp(-h.dc/(h.w*1.2+halo*.12+.002))*halo*.6;
+  float hal=sx_fall(h.dc,h.w*1.2+halo*.12+.002,fm)*halo*.6;
   float e=h.cov*pow(abs(h.v),8.)*edge;
   vec3 c=(col*(body+hal)+mix(col,hi,.65)*line+hi*e)*intensity*h.m;
   float a=clamp(max(max(body,line*.9),hal+e)*h.m,0.,1.);
@@ -575,6 +891,9 @@ export const GLSL_PERIM: Partial<Record<ShapeType, string>> = {
   vec2 c=vec2(k*spacing,sin(t*speed+i*1.7)*flt+cos(i*2.3)*spacing*.12);
   float a=TAU*u; return c+r*vec2(cos(a),sin(a));
 }`,
+  superformula: `vec2 perimSuperformula(float u,float i,float t,float size,float m,float n1,float n2,float n3){
+  float a=TAU*u-PI; return size*sx_sf(a,floor(m+.5),n1,n2,n3)*vec2(cos(a),sin(a));
+}`,
   blob: `vec2 perimBlob(float u,float i,float t,float radius,float wobble,float lobes,float speed){
   float a=TAU*u-PI;
   float def=1.+wobble*(.6*sin(lobes*a+t*speed*1.3)+.4*(sx_noise(vec2(a*1.5+t*speed*.4,t*speed*.3))*2.-1.));
@@ -582,12 +901,12 @@ export const GLSL_PERIM: Partial<Record<ShapeType, string>> = {
 }`,
 };
 export const PERIM_FN: Partial<Record<ShapeType, string>> = {
-  circle: 'perimCircle', box: 'perimBox', polygon: 'perimPolygon', orb: 'perimOrb', blob: 'perimBlob',
+  circle: 'perimCircle', box: 'perimBox', polygon: 'perimPolygon', orb: 'perimOrb', blob: 'perimBlob', superformula: 'perimSuperformula',
 };
 
 export const SHAPE_FN: Record<ShapeType, string> = {
-  circle: 'shapeCircle', box: 'shapeBox', polygon: 'shapePolygon',
-  ribbon: 'shapeRibbon', arc: 'shapeArc', orb: 'shapeOrb', blob: 'shapeBlob', particles: 'shapeParticles',
+  circle: 'shapeCircle', box: 'shapeBox', polygon: 'shapePolygon', superformula: 'shapeSuperformula', hopf: 'shapeHopf', knot: 'shapeKnot',
+  ribbon: 'shapeRibbon', arc: 'shapeArc', orb: 'shapeOrb', blob: 'shapeBlob', particles: 'shapeParticles', field: 'shapeField',
 };
 export const SHADE_FN: Record<ShadeType, string> = {
   lit: 'shadeLit',

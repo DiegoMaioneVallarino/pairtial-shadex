@@ -69,11 +69,14 @@ produce objetos con esa receta en otras paletas y formas. `?preset=esfera` en la
 - **Máscara** (`layer.mask`): la capa solo se ve dentro (o fuera) del contorno de otra capa, que puede estar oculta. Tiene suavizado de borde.
 - **Símbolo** (`scene.groups`, `layer.group`): agrupa capas que se mueven, giran y escalan juntas. Se puede repetir hasta 12 veces, en círculo o en fila, con escala por copia y giro continuo. Se dibuja en la posición de su capa más baja de la pila.
 - **Animación de ida y vuelta** (`scene.anims`): cualquier parámetro numérico, direccionado por ruta (`<id>.shape.width`, `<id>.deform.twist`, `<id-luz>.x`, `finish.exposure`…), va de `min` a `max` y regresa a `speed` ciclos por segundo. En el editor es el botón ↔ junto a cada slider.
-- **Curvas de suavizado** (`anim.ease`, `anim.hold`): cada tramo mín→máx y máx→mín puede ser lineal, suave, Apple (lento–rápido–lento), resorte (rebasa y se asienta) o rebote, con pausa en los extremos.
+- **Curvas de suavizado** (`anim.ease`, `anim.hold`): cada tramo mín→máx y máx→mín puede ser lineal, suave, Apple (lento–rápido–lento), resorte (rebasa y se asienta), rebote, frenada (`outQuart`) o disparo (`outExpo`), con pausa en los extremos.
+- **Bucle** (`anim.loop = true`): en lugar de ida y vuelta, va de `min` a `max` y reinicia. Para pulsos y anillos que se expanden y desaparecen (anima escala y opacidad con la misma velocidad).
 - **Transformación** (`layer.morph`): el contorno se mezcla con el de otra forma según `amount`; anímalo con ↔ para que una forma se convierta en otra y regrese.
 - **Fusión** (`layer.fusion`): las copias de una forma repetida se funden como líquido (unión suave), y una capa puede fundirse con el contorno de otra (oculta la otra para ver una sola forma).
 - **Luz de barrido** (`light.kind = 'sweep'`): un destello que cruza la escena con curva Apple, aparece y se desvanece, y espera. Las luces de escena brillan también sobre seda y vidrio.
 - **Deformaciones** (`layer.deform`): remolino con radio, curvar, ondular (amplitud, frecuencia y velocidad) e inflar/pellizcar. Se aplican al espacio de la capa antes de evaluar la forma.
+  - `polar` / `polarScale`: coordenadas polares (ángulo, radio), en espejo para que no haya costura. Las bandas se vuelven anillos: una cinta recta pasa a ser un arco.
+  - `lens`: lente gravitacional. Curva el espacio alrededor del centro de la capa con radio de Einstein `|lens|`.
 
 ## Añadir una forma o un material
 
@@ -90,10 +93,66 @@ Hit  shapeX(vec2 p, float i, float t, float px, <parámetros…>);              
 vec4 shadeX(Hit h, vec2 wp, vec2 cw, vec3 pa, vec3 pb, vec3 pc, float t, <parámetros…>); // color premultiplicado
 ```
 
+## Formas complejas
+
+- **Superfórmula** (`superformula`): r(φ) = (|cos(mφ/4)|^n2 + |sin(mφ/4)|^n3)^(−1/n1). Estrellas, flores, gotas y
+  polígonos suaves con 5 parámetros animables. Distancia corregida por gradiente y perímetro paramétrico, así que
+  recibe el resplandor espacial.
+- **Booleanas entre capas** (`fusion.with` + `fusion.op`): unir, restar o intersectar, con borde suave o nítido.
+  La emisión del resplandor espacial se recorta con la misma operación.
+- **Repetición en la capa** (`layer.repeat`): en círculo, rejilla o panal hexagonal. La forma se evalúa una sola
+  vez (mucho más barato que un símbolo con copias) y cada copia lee las luces en su posición real.
+- **Láminas de glow** (`layer.stack`): la capa repetida detrás de sí misma, de atrás hacia delante, con
+  desplazamiento, escala, giro, desvanecimiento, cambio de tono e iridiscencia de película fina por lámina.
+- **Fibración de Hopf** (`hopf`): cada fibra es el círculo de S³ sobre un punto de S² (por latitudes), proyectado
+  estereográficamente a R³ (sigue siendo un círculo), rotado y visto como una elipse. La distancia se resuelve con
+  el punto más cercano real (Newton), robusta para fibras vistas de canto; el brillo cae con la profundidad y las
+  fibras que explotan cerca del polo de la proyección se atenúan. Hasta 64 fibras.
+- **Nudo / curva 3D** (`knot`): nudos tóricos (p, q) y Lissajous 3D como polilínea. En los cruces gana el tramo de
+  delante, así que se ven por encima y por debajo como un tubo real.
+
+## Color, espectro y acabado
+
+- **Paleta coseno** (`layer.color`): `mode: 'cosine'` lee los tres colores como una paleta de Íñigo Quílez
+  (`a + b·cos(2π(freq·t + d))`). `spread` separa los canales (0 = monocromo, 0.33 = arcoíris).
+- **Aberración cromática** (`layer.chroma.amount`): rojo, verde y azul leen la capa a escalas ligeramente
+  distintas, como una lente. Cuesta 3 evaluaciones de la capa, así que solo se compila cuando es mayor que 0.
+- **Espectro entre copias** (`layer.chroma.spectral`): rota el tono de cada copia de una forma repetida. Con
+  cintas en polar salen arcoíris.
+- **Caída del halo** (material Luz, `falloff`): exponencial (suave), 1/x (cola larga tipo neón, acotada) o
+  1/x² (física, núcleo más concentrado).
+- **Curva de tono** (`finish.tonemapMode`): 0 suave (por defecto), 1 ACES fílmica, 2 tanh, 3 exponencial
+  (1 − e^−x, para luz acumulada). `finish.tonemap` sigue mezclando entre recorte y la curva elegida.
+
+## Campo procedural
+
+`field` (Campo procedural) es ruido fractal: fBm de ruido de valor quíntico, con 1 a 8 octavas, rugosidad,
+distorsión de dominio anidada (0, 1 o 2 etapas, al estilo de Quílez) y deriva en el tiempo.
+
+- `level` recorta una **isolínea**: dentro, donde el campo supera el umbral. La distancia al contorno se estima
+  como `(level − f)/|∇f|` con una cota inferior, para que los pliegues del ruido no creen contornos falsos lejos
+  del borde. Con `level = −1` todo es interior y el campo es un fondo (nebulosas, humo, mármol).
+- `bias` añade un gradiente: lineal (`biasAngle`, horizontes y acantilados) o radial (`biasShape = 1`, anillos
+  cuyo borde rompe el ruido).
+- Normales de relieve a partir del gradiente (`relief`) y `t` = valor del campo (`contrast`), así que funciona
+  con luz espacial, luz, sólido y seda.
+- El ruido de la distorsión usa como mucho 3 octavas: más pliega el espacio (aspecto de papel arrugado) y
+  cuesta mucho en móvil.
+
+Detalles nuevos en otras formas:
+
+- **Partículas**: `spikes`, destellos de difracción (cruz principal y diagonal más corta, afinados en las puntas).
+- **Cinta**: `extent` y `taper`, longitud finita con puntas afinadas.
+- **Nudo**: `fillets` y `turns`, tres hebras secundarias helicoidales que recorren el tubo y toman el color de luz;
+  `colorBy` colorea según el recorrido, la altura o la profundidad.
+
+Plantillas nuevas: **Nebulosa**, **Pulso**, **Arcoíris suave** y **Nudo (3, 5)**. El generador tiene el estilo
+**Cosmos** (horizontes, pulsos y nubes de ruido fractal).
+
 ## Generar y explorar
 
 `generate(seed?, archetype?)` crea una escena aleatoria pero coherente a partir de un **arquetipo**
-(`luz`, `seda`, `vidrio`, `volumen`, `liquido`, `simbolo`, `claro`) y reglas fijas:
+(`orbe`, `fibras`, `luz`, `cosmos`, `seda`, `vidrio`, `volumen`, `liquido`, `simbolo`, `claro`) y reglas fijas:
 
 - color: un tono base de familias agradables + una armonía (análoga, complementaria dividida, triádica, monocroma); el fondo siempre teñido por la paleta
 - composición: el elemento principal en un tercio; luces y elementos secundarios lo equilibran

@@ -1,7 +1,11 @@
-import { newId, defaultDeform, defaultMask, defaultMorph, defaultFusion, type Deform, type Mask, type Morph, type Fusion, type Group, type Scene, type Layer, type Light, type ShapeType, type ShadeType, type Hex, type MeshPoint, type Finish } from './ir';
+import { newId, defaultDeform, defaultMask, defaultMorph, defaultFusion, defaultRepeat, defaultStack, defaultChroma, defaultColor, type Deform, type Mask, type Morph, type Fusion, type Repeat, type Stack, type Chroma, type ColorMode, type Group, type Scene, type Layer, type Light, type ShapeType, type ShadeType, type Hex, type MeshPoint, type Finish } from './ir';
 import { SHAPES, SHADES, defaults } from './primitives';
 
-type LayerInit = Partial<Omit<Layer, 'shape' | 'shade' | 'deform' | 'mask' | 'morph' | 'fusion'>> & {
+type LayerInit = Partial<Omit<Layer, 'shape' | 'shade' | 'deform' | 'mask' | 'morph' | 'fusion' | 'repeat' | 'stack' | 'chroma' | 'color'>> & {
+  chroma?: Partial<Chroma>;
+  color?: Partial<ColorMode>;
+  repeat?: Partial<Repeat>;
+  stack?: Partial<Stack>;
   deform?: Partial<Deform>;
   morph?: Partial<Morph>;
   fusion?: Partial<Fusion>;
@@ -23,6 +27,10 @@ export function makeLayer(shape: ShapeType, shade: ShadeType, o: LayerInit = {})
     mask: { ...defaultMask(), ...o.mask },
     morph: { ...defaultMorph(), ...o.morph },
     fusion: { ...defaultFusion(), ...o.fusion },
+    repeat: { ...defaultRepeat(), ...o.repeat },
+    stack: { ...defaultStack(), ...o.stack },
+    chroma: { ...defaultChroma(), ...o.chroma },
+    color: { ...defaultColor(), ...o.color },
     group: o.group ?? null,
     transform: { x: 0, y: 0, rotation: 0, scale: 1, blur: 0, ...o.transform },
     blend: o.blend ?? (shade === 'glow' ? 'add' : 'normal'),
@@ -45,12 +53,165 @@ export function makeGroup(o: Partial<Group> = {}): Group {
 const pt = (x: number, y: number, radius: number, color: Hex): MeshPoint => ({ x, y, radius, color });
 const off = pt(0, 0, 0, '#000000');
 const finish = (f: Partial<Finish> = {}): Finish => ({
-  exposure: 1, tonemap: 0.8, contrast: 1.04, saturation: 1.05, vignette: 0.18, grain: 0.22, linear: 1, ...f,
+  exposure: 1, tonemap: 0.8, contrast: 1.04, saturation: 1.05, vignette: 0.18, grain: 0.22, linear: 1, tonemapMode: 0, ...f,
 });
 const scene = (name: string, aspect: number, bg: Scene['background'], layers: Layer[], f?: Partial<Finish>, speed = 1, lights: Light[] = []): Scene =>
   ({ shadex: '0.1', name, speed, aspect, radius: 22, background: bg, lights, field: { warp: 0, detail: 0, speed: 1 }, groups: [], layers, anims: {}, finish: finish(f) });
 
 export const PRESETS: Record<string, () => Scene> = {
+  hopf: () => {
+    const fib = makeLayer('hopf', 'glow', {
+      name: 'Fibras de Hopf', palette: ['#5b2bff', '#38c8ff', '#eef8ff'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { count: 40, rings: 2, latitude: 0.95, spread: 0.35, size: 0.13, thickness: 0.0028, tilt: 0.7, spin: 0.12, flow: 0.06, depth: 0.75 },
+      shade: { intensity: 0.85, core: 1.1, fill: 0.15, halo: 0.12, edge: 0.15, flow: 0.04 },
+    });
+    const sc = scene('Fibración de Hopf', 1.6, {
+      base: '#03020a', drift: 0.06,
+      points: [pt(0.1, 0.1, 0.55, '#160a3a'), pt(-0.5, -0.3, 0.4, '#06142e'), off, off],
+    }, [fib], { vignette: 0.3, tonemap: 0.85, grain: 0.16 });
+    sc.anims = { [`${fib.id}.shape.latitude`]: { min: 0.7, max: 1.25, speed: 0.08, phase: 0.4, ease: 'apple', hold: 0.2 } };
+    return sc;
+  },
+
+  nudo: () => {
+    const knot = makeLayer('knot', 'silk', {
+      name: 'Nudo (3, 2)', palette: ['#4a0b3a', '#ff4f8a', '#ffd9a8'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { family: 0, p: 3, q: 2, c: 3, size: 0.27, tube: 0.42, thickness: 0.022, tilt: 0.55, spin: 0.22, phase: 0.8, segments: 120 },
+      shade: { light: 0.9, sheen: 1.4, gloss: 34, shadow: 0.75, rim: 0.7, opacity: 1, flow: 0.05 },
+    });
+    return scene('Nudo tórico', 1.6, {
+      base: '#07030a', drift: 0.08,
+      points: [pt(0.3, 0.3, 0.5, '#2a0a24'), pt(-0.45, -0.3, 0.45, '#120a2a'), off, off],
+    }, [knot], { vignette: 0.3, tonemap: 0.8 }, 1, [
+      makeLight({ name: 'Barrido', kind: 'sweep', x: 0, y: 0, radius: 0.05, rotation: -0.6, intensity: 1.6, color: '#ffffff', height: 0.5, orbit: 0.9, speed: 0.2, aspect: 0.5 }),
+      makeLight({ name: 'Cálida', x: -0.35, y: 0.3, radius: 0.5, intensity: 0.8, color: '#ffc6a0', orbit: 0.1, speed: 0.3 }),
+    ]);
+  },
+
+  nebulosa: () => {
+    const sky = makeLayer('field', 'solid', {
+      name: 'Cielo (campo)', palette: ['#010208', '#0b1c46', '#3f6cbc'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { scale: 1.1, octaves: 4, gain: 0.5, warp: 0.3, stages: 1, speed: 0.025, level: -1, contrast: 1.7, relief: 0.15, bias: 0.25, biasAngle: 1.571, seed: 11 },
+      shade: { shading: 0.15, sheen: 0.05, opacity: 1, flow: 0 },
+    });
+    const stars = makeLayer('particles', 'glow', {
+      name: 'Estrellas', palette: ['#6f8fff', '#cfe0ff', '#ffffff'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { density: 26, size: 0.75, amount: 0.2, twinkle: 0.5, speed: 0.01, seed: 4, spikes: 1.1 },
+      shade: { intensity: 1.4, core: 1.6, fill: 0.2, halo: 0.06, edge: 0, flow: 0, falloff: 2 },
+    });
+    const cliffs = makeLayer('field', 'lit', {
+      name: 'Acantilados (campo)', palette: ['#3a1407', '#d8682a', '#ffe2b8'], warp: { amount: 0, scale: 1, speed: 0 },
+      transform: { x: 0, y: -0.06, rotation: 0, scale: 1, blur: 0 },
+      shape: { scale: 2.2, octaves: 7, gain: 0.52, warp: 0.22, stages: 2, speed: 0.02, level: 0.5, contrast: 1.4, relief: 1.6, bias: -1.5, biasAngle: 1.571, seed: 3 },
+      shade: { flow: 0, opacity: 1, surface: 1.3, ambient: 0.45, lightTint: 0.4, bevel: 0.05, depth: 1.2, volume: 0, texture: 0.35, texScale: 26, specular: 0.5, gloss: 20,
+        edge: 1.4, edgeWidth: 0.01, rimVar: 0.7, rimHot: 0.9, bands: 0, glowSamples: 0, emission: 1.1, inner: 0.08, outer: 0.1, bounce: 0.45, shadow: 0, shadowDist: 0.05 },
+    });
+    return scene('Nebulosa', 1.8, {
+      base: '#02030a', drift: 0.04,
+      points: [pt(0, 0.4, 0.6, '#0a1840'), off, off, off],
+    }, [sky, stars, cliffs], { vignette: 0.32, tonemap: 1, tonemapMode: 1, exposure: 1, grain: 0.18 }, 1, [
+      makeLight({ name: 'Brillo del borde', x: 0.1, y: 0.25, radius: 0.9, aspect: 0.45, intensity: 1.6, color: '#ffc58a', height: 0.6, orbit: 0.25, speed: 0.12 }),
+      makeLight({ name: 'Azul', x: -0.5, y: 0.2, radius: 0.5, intensity: 0.7, color: '#8fb6ff', orbit: 0.1, speed: 0.2 }),
+    ]);
+  },
+
+  pulso: () => {
+    const ring = makeLayer('field', 'glow', {
+      name: 'Anillo fractal', palette: ['#2a0b6a', '#7a5cff', '#c9f6ff'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { scale: 3.2, octaves: 5, gain: 0.55, warp: 0.35, stages: 1, speed: 0.2, level: 0.5, contrast: 1, relief: 0, bias: -2.2, biasAngle: 1.571, seed: 21, biasShape: 1 },
+      shade: { intensity: 1.5, core: 1.3, fill: 0, halo: 0.45, edge: 0, flow: 0.15, falloff: 2 },
+      chroma: { amount: 0.45, spectral: 0 },
+      color: { mode: 'cosine', freq: 1, spread: 0.33 },
+    });
+    const sc = scene('Pulso', 1.6, {
+      base: '#020108', drift: 0.05,
+      points: [pt(0, 0, 0.35, '#0e0630'), off, off, off],
+    }, [ring], { vignette: 0.35, tonemap: 1, tonemapMode: 2, exposure: 1.2, grain: 0.14 });
+    const loop = { speed: 0.35, phase: 0, ease: 'outQuart' as const, hold: 0.15, loop: true };
+    sc.anims = {
+      [`${ring.id}.transform.scale`]: { min: 0.2, max: 1.7, ...loop },
+      [`${ring.id}.opacity`]: { min: 1, max: 0, ...loop, ease: 'linear' as const },
+    };
+    return sc;
+  },
+
+  arcoiris: () => {
+    const bow = makeLayer('ribbon', 'glow', {
+      name: 'Arcoíris', palette: ['#ff2a3c', '#ff6a4a', '#ffd6c8'], warp: { amount: 0.01, scale: 1.2, speed: 0.1 },
+      transform: { x: 0, y: -0.28, rotation: 1.571, scale: 1.35, blur: 0 },
+      deform: { polar: 1, polarScale: 1 },
+      shape: { count: 7, width: 0.011, frequency: 0, amplitude: 0, spread: 0.026, twist: 0, speed: 0, seed: 0, extent: 0.45, taper: 0.9 },
+      shade: { intensity: 1, core: 1, fill: 0.2, halo: 0.25, edge: 0, flow: 0, falloff: 1 },
+      chroma: { amount: 0.25, spectral: 0.8 },
+    });
+    const sc = scene('Arcoíris suave', 1.6, {
+      base: '#06070f', drift: 0.05,
+      points: [pt(0, -0.2, 0.55, '#141a3a'), pt(0.5, 0.35, 0.35, '#1a0f2a'), off, off],
+    }, [bow], { vignette: 0.28, tonemap: 1, tonemapMode: 3, exposure: 1.3, grain: 0.15 });
+    sc.anims = { [`${bow.id}.shape.extent`]: { min: 0.12, max: 0.47, speed: 0.12, phase: 0.2, ease: 'apple', hold: 0.35 } };
+    return sc;
+  },
+
+  nudo35: () => {
+    const knot = makeLayer('knot', 'silk', {
+      name: 'Nudo (3, 5)', palette: ['#06243a', '#1fa3c4', '#e6fbff'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { family: 0, p: 3, q: 5, c: 3, size: 0.28, tube: 0.36, thickness: 0.02, tilt: 0.45, spin: 0.16, phase: 0.8, segments: 170, fillets: 0.9, turns: 3, colorBy: 2 },
+      shade: { light: 1.1, sheen: 1.3, gloss: 40, shadow: 0.7, rim: 0.8, opacity: 1, flow: 0 },
+    });
+    return scene('Nudo (3, 5)', 1.6, {
+      base: '#02070c', drift: 0.06,
+      points: [pt(-0.3, 0.25, 0.5, '#06202e'), pt(0.45, -0.3, 0.4, '#0a0f24'), off, off],
+    }, [knot], { vignette: 0.3, tonemap: 0.9, tonemapMode: 1 }, 1, [
+      makeLight({ name: 'Barrido', kind: 'sweep', x: 0, y: 0, radius: 0.06, rotation: 0.7, intensity: 1.5, color: '#ffffff', height: 0.5, orbit: 0.9, speed: 0.18, aspect: 0.5 }),
+      makeLight({ name: 'Cian', x: 0.3, y: 0.3, radius: 0.5, intensity: 0.8, color: '#9be8ff', orbit: 0.12, speed: 0.25 }),
+    ]);
+  },
+
+  laminas: () => {
+    const hole = makeLayer('circle', 'solid', { name: 'Hueco', visible: false, shape: { radius: 0.075 }, warp: { amount: 0, scale: 1, speed: 0 } });
+    const flower = makeLayer('superformula', 'lit', {
+      name: 'Flor en láminas', palette: ['#14062e', '#7a5cff', '#e9e2ff'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { size: 0.27, m: 6, n1: 0.9, n2: 3, n3: 3 },
+      shade: { surface: 1.1, ambient: 0.16, lightTint: 0.5, bevel: 0.025, depth: 1.4, volume: 0.25, specular: 0.9, gloss: 40,
+        edge: 1, edgeWidth: 0.006, rimVar: 0.4, rimHot: 0.5, glowSamples: 40, glowInner: 0.9, inner: 0.07, glowOuter: 0.9, outer: 0.08, shadow: 0 },
+      fusion: { with: hole.id, op: 'subtract', smooth: 0.02 },
+      stack: { count: 6, dx: 0.016, dy: -0.012, scale: 1.07, rotate: 0.07, fade: 0.62, hue: 0.32, irid: 0.55, iridScale: 6, iridSpeed: 0.25 },
+    });
+    const sc = scene('Láminas iridiscentes', 1.6, {
+      base: '#05030d', drift: 0.07,
+      points: [pt(0.35, 0.25, 0.5, '#1c0f45'), pt(-0.45, -0.3, 0.45, '#0a1433'), off, off],
+    }, [hole, flower], { vignette: 0.28, tonemap: 0.85 }, 1, [
+      makeLight({ name: 'Principal', x: 0.3, y: 0.3, radius: 0.5, intensity: 1.3, color: '#e6e0ff', orbit: 0.12, speed: 0.3 }),
+      makeLight({ name: 'Rosa', x: -0.35, y: -0.25, radius: 0.4, intensity: 0.8, color: '#ff5fb0', orbit: 0.1, speed: -0.35, phase: 2 }),
+      makeLight({ name: 'Barrido', kind: 'sweep', x: 0, y: 0, radius: 0.04, rotation: -0.5, intensity: 1.4, color: '#ffffff', height: 0.5, orbit: 0.85, speed: 0.18, aspect: 0.55 }),
+    ]);
+    sc.anims = {
+      [`${flower.id}.stack.rotate`]: { min: -0.12, max: 0.12, speed: 0.1, phase: 0.5, ease: 'apple', hold: 0.15 },
+      [`${flower.id}.shape.n1`]: { min: 0.5, max: 2.2, speed: 0.14, phase: 0, ease: 'spring', hold: 0.25 },
+    };
+    return sc;
+  },
+
+  mosaico: () => {
+    const cell = makeLayer('superformula', 'lit', {
+      name: 'Teselas', palette: ['#03181c', '#1fb5a8', '#d8fff6'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { size: 0.062, m: 6, n1: 1.6, n2: 2.2, n3: 2.2 },
+      shade: { surface: 1.2, ambient: 0.15, lightTint: 0.6, bevel: 0.012, depth: 1.6, volume: 0.5, specular: 1, gloss: 48,
+        edge: 1, edgeWidth: 0.004, rimVar: 0.3, rimHot: 0.5, glowSamples: 24, glowInner: 0.8, inner: 0.03, glowOuter: 0.7, outer: 0.035, shadow: 0.35, shadowDist: 0.012 },
+      repeat: { mode: 'hex', spacing: 0.15, limit: 0 },
+    });
+    const sc = scene('Mosaico hexagonal', 1.6, {
+      base: '#010a0c', drift: 0.06,
+      points: [pt(0.3, 0.2, 0.6, '#04262a'), pt(-0.5, -0.3, 0.5, '#06121f'), off, off],
+    }, [cell], { vignette: 0.35, tonemap: 0.85 }, 1, [
+      makeLight({ name: 'Turquesa', x: 0.25, y: 0.2, radius: 0.35, intensity: 1.4, color: '#8ffff0', orbit: 0.3, speed: 0.25 }),
+      makeLight({ name: 'Ámbar', x: -0.3, y: -0.2, radius: 0.3, intensity: 1, color: '#ffb46b', orbit: 0.25, speed: -0.2, phase: 3 }),
+    ]);
+    sc.field = { warp: 0.03, detail: 0.2, speed: 0.6 };
+    sc.anims = { [`${cell.id}.shape.n1`]: { min: 0.8, max: 2.4, speed: 0.12, phase: 0.3, ease: 'apple', hold: 0.25 } };
+    return sc;
+  },
+
   /** Port of the reference "Spatial Gradient V2" sphere: px → scene units (÷411), same foci, warp and glows */
   esfera: () => {
     const PX = 1 / 411, K = 1.2383 * PX; // their exp(-1.5q²) ↔ our exp(-2.3e)
@@ -309,6 +470,8 @@ export const PRESETS: Record<string, () => Scene> = {
 
 export const PRESET_LABELS: Record<string, string> = {
   esfera: 'Esfera Apple (resplandor espacial)',
+  nebulosa: 'Nebulosa (campo procedural, estrellas)', pulso: 'Pulso (anillo fractal, aberración, bucle)', arcoiris: 'Arcoíris suave (polar, espectro)', nudo35: 'Nudo (3, 5) con filetes',
+  hopf: 'Fibración de Hopf', nudo: 'Nudo tórico', laminas: 'Láminas iridiscentes', mosaico: 'Mosaico hexagonal',
   liquido: 'Fusión líquida (fusión, transformación, barrido)', flor: 'Flor de luz (símbolo, máscara, animación)', materiallab: 'Esfera de luz (Material Lab)', bisel: 'Emblema biselado',
   silvana: 'Silvana', hyprant: 'Hyprant OS', paix: 'Paix Studio', pairtial: 'Pairtial', glass: 'Glass', lazo: 'Lazo iridiscente (2D)', blank: 'Vacía',
 };

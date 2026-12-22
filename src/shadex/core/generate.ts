@@ -12,10 +12,12 @@ import { MAX_LIGHTS, clone, type Scene, type Layer, type Light, type Hex, type E
 import { SHAPES, SHADES } from './primitives';
 import { makeLayer, makeLight, makeGroup } from './presets';
 
-export type Archetype = 'orbe' | 'luz' | 'seda' | 'vidrio' | 'volumen' | 'liquido' | 'simbolo' | 'claro';
+export type Archetype = 'orbe' | 'fibras' | 'luz' | 'cosmos' | 'seda' | 'vidrio' | 'volumen' | 'liquido' | 'simbolo' | 'claro';
 export const ARCHETYPES: { id: Archetype; label: string; hint: string }[] = [
+  { id: 'fibras', label: 'Fibras', hint: 'Fibración de Hopf y nudos en 3D' },
   { id: 'orbe', label: 'Orbe', hint: 'Objeto iluminado por focos: resplandor espacial y focos interiores' },
   { id: 'luz', label: 'Luz sobre oscuro', hint: 'Cintas y arcos que emiten luz' },
+  { id: 'cosmos', label: 'Cosmos', hint: 'Nebulosas, horizontes y pulsos de ruido fractal' },
   { id: 'seda', label: 'Seda', hint: 'Pliegues satinados' },
   { id: 'vidrio', label: 'Vidrio', hint: 'Esferas que refractan' },
   { id: 'volumen', label: 'Volumen', hint: 'Formas 2D con luz espacial' },
@@ -128,8 +130,8 @@ const litParams = (r: Rng, o: Record<string, number> = {}) => ({
 });
 const still = { amount: 0, scale: 1.5, speed: 0.1 };
 const finishFor = (dark: boolean, r: Rng): Scene['finish'] => dark
-  ? { exposure: 1, tonemap: r.range(0.75, 0.9), contrast: r.range(1.02, 1.08), saturation: r.range(1, 1.1), vignette: r.range(0.18, 0.32), grain: r.range(0.15, 0.24), linear: 1 }
-  : { exposure: 1, tonemap: r.range(0.3, 0.5), contrast: 1, saturation: r.range(1, 1.1), vignette: 0, grain: r.range(0.1, 0.16), linear: 1 };
+  ? { exposure: 1, tonemap: r.range(0.75, 0.9), contrast: r.range(1.02, 1.08), saturation: r.range(1, 1.1), vignette: r.range(0.18, 0.32), grain: r.range(0.15, 0.24), linear: 1, tonemapMode: 0 }
+  : { exposure: 1, tonemap: r.range(0.3, 0.5), contrast: 1, saturation: r.range(1, 1.1), vignette: 0, grain: r.range(0.1, 0.16), linear: 1, tonemapMode: 0 };
 
 type Anim = Scene['anims'][string];
 const anim = (r: Rng, min: number, max: number, tempo: number, ease: Ease = r.pick(['apple', 'apple', 'spring', 'smooth'] as const)): Anim =>
@@ -182,6 +184,33 @@ export function generate(seed = newSeed(), archetype?: Archetype): Scene {
     anims[`${orb.id}.shade.glowOuter`] = anim(r, orb.shade.params.glowOuter * 0.7, orb.shade.params.glowOuter * 1.15, tempo * 0.6, 'smooth');
   }
 
+  if (kind === 'fibras') {
+    if (r.chance(0.55)) {
+      const fib = makeLayer('hopf', 'glow', {
+        name: 'Fibras de Hopf', palette: ramp(p, 0, r), warp: still,
+        shape: { count: r.int(24, 44), rings: r.int(1, 3), latitude: r.range(0.75, 1.2), spread: r.range(0.2, 0.45), size: r.range(0.11, 0.15),
+          thickness: r.range(0.0022, 0.0035), tilt: r.range(0.3, 1.1), spin: r.range(0.06, 0.18) * tempo * r.pick([-1, 1]), flow: r.range(0.02, 0.1) * tempo, depth: r.range(0.6, 0.85) },
+        shade: { intensity: r.range(0.75, 0.95), core: r.range(1, 1.3), fill: r.range(0.1, 0.2), halo: r.range(0.08, 0.16), edge: 0.15, flow: r.range(0.02, 0.06) },
+        transform: { x: focus.x * 0.5, y: 0, rotation: r.range(-0.4, 0.4), scale: 1, blur: 0 },
+      });
+      layers.push(fib);
+      anims[`${fib.id}.shape.latitude`] = anim(r, 0.7, 1.25, tempo * 0.6, 'apple');
+    } else {
+      const fam = r.chance(0.65) ? 0 : 1;
+      const pq = r.pick([[2, 3], [3, 2], [2, 5], [3, 4], [5, 2], [3, 5]] as const);
+      const knot = makeLayer('knot', r.chance(0.6) ? 'silk' : 'glow', {
+        name: fam ? 'Lissajous 3D' : `Nudo (${pq[0]}, ${pq[1]})`, palette: ramp(p, 0, r), warp: still,
+        shape: { family: fam, p: pq[0], q: pq[1], c: r.int(1, 4), size: r.range(0.22, 0.3), tube: r.range(0.35, 0.5), thickness: r.range(0.012, 0.024),
+          tilt: r.range(0.3, 0.9), spin: r.range(0.12, 0.28) * tempo * r.pick([-1, 1]), phase: r.range(0, 6.28), segments: 120 },
+        shade: { light: r.range(0.5, 1.4), sheen: r.range(1, 1.5), gloss: r.range(24, 40), shadow: r.range(0.6, 0.85), rim: r.range(0.5, 0.9), opacity: 1, flow: r.range(0.03, 0.08),
+          intensity: 1, core: 1, fill: 0.5, halo: 0.3, edge: 0.4 },
+        transform: { x: focus.x * 0.5, y: 0, rotation: 0, scale: 1, blur: 0 },
+      });
+      layers.push(knot);
+      lights = [sweep(r, tempo)];
+    }
+  }
+
   if (kind === 'luz') {
     const arcs = r.chance(0.4);
     const main = arcs
@@ -213,6 +242,45 @@ export function generate(seed = newSeed(), archetype?: Archetype): Scene {
       shade: { intensity: 1.1, core: 1, fill: 0.6, halo: 0.25, edge: 0, flow: 0 },
     }));
     anims[`${main.id}.${arcs ? 'shape.length' : 'shape.amplitude'}`] = arcs ? anim(r, 0.4, 0.8, tempo) : anim(r, 0.12, 0.3, tempo);
+  }
+
+  if (kind === 'cosmos') {
+    const variant = r.pick(['horizonte', 'horizonte', 'pulso', 'nube'] as const);
+    const sky = makeLayer('field', 'solid', {
+      name: 'Cielo', palette: [hsl(p.hues[0], 0.7, 0.02), hsl(p.hues[0], p.sat * 0.8, r.range(0.14, 0.2)), hsl(p.hues[1], p.sat * 0.7, r.range(0.42, 0.52))], warp: still,
+      shape: { scale: r.range(0.9, 1.4), octaves: 4, gain: 0.5, warp: r.range(0.2, 0.4), stages: 1, speed: r.range(0.015, 0.04) * tempo, level: -1, contrast: r.range(1.4, 1.9), relief: 0.15, bias: r.range(0, 0.4), biasAngle: 1.571, seed: r.int(0, 99) },
+      shade: { shading: 0.15, sheen: 0.05, opacity: 1, flow: 0 },
+    });
+    if (variant !== 'pulso') layers.push(sky);
+    layers.push(makeLayer('particles', 'glow', {
+      name: 'Estrellas', palette: [hsl(p.hues[0], 0.6, 0.5), hsl(p.hues[0], 0.4, 0.85), '#ffffff'], warp: still,
+      shape: { density: r.int(22, 34), size: r.range(0.6, 0.85), amount: r.range(0.12, 0.22), twinkle: 0.5, speed: 0.01, seed: r.int(0, 99), spikes: r.range(0.6, 1.2) },
+      shade: { intensity: 1.4, core: 1.6, fill: 0.2, halo: 0.06, edge: 0, flow: 0, falloff: 2 },
+    }));
+    if (variant === 'horizonte') {
+      const ridge = makeLayer('field', 'lit', {
+        name: 'Horizonte', palette: ramp({ ...p, hues: [p.hues[2] ?? p.hues[0] + 180] }, 0, r), warp: still,
+        transform: { x: 0, y: r.range(-0.12, 0), rotation: r.range(-0.12, 0.12), scale: 1, blur: 0 },
+        shape: { scale: r.range(1.8, 2.6), octaves: 7, gain: 0.52, warp: r.range(0.15, 0.3), stages: 2, speed: r.range(0.01, 0.03) * tempo, level: 0.5, contrast: 1.4, relief: r.range(1, 1.8), bias: -r.range(1.2, 1.8), biasAngle: 1.571, seed: r.int(0, 99) },
+        shade: litParams(r, { surface: 1.3, ambient: 0.45, lightTint: 0.4, bevel: 0.05, depth: 1.2, volume: 0, texture: 0.35, texScale: 26, specular: 0.5, gloss: 20,
+          edge: 1.4, edgeWidth: 0.01, rimVar: 0.7, rimHot: 0.9, bands: 0, glowSamples: 0, emission: 1.1, inner: 0.08, outer: 0.1, bounce: 0.45, shadow: 0, flow: 0 }),
+      });
+      layers.push(ridge);
+      lights = [makeLight({ name: 'Brillo del borde', x: focus.x * 0.4, y: 0.25, radius: 0.9, aspect: 0.45, intensity: 1.6, color: hsl(p.hues[2] ?? p.hues[0], 0.9, 0.75), height: 0.6, orbit: 0.25, speed: 0.12 * tempo })];
+    } else if (variant === 'pulso') {
+      const ring = makeLayer('field', 'glow', {
+        name: 'Anillo fractal', palette: ramp(p, 0, r), warp: still,
+        shape: { scale: r.range(2.6, 3.6), octaves: 5, gain: 0.55, warp: r.range(0.25, 0.45), stages: 1, speed: 0.2 * tempo, level: 0.5, contrast: 1, relief: 0, bias: -r.range(1.8, 2.6), biasAngle: 1.571, seed: r.int(0, 99), biasShape: 1 },
+        shade: { intensity: 1.5, core: 1.3, fill: 0, halo: 0.45, edge: 0, flow: 0.15, falloff: 2 },
+        chroma: { amount: r.range(0.25, 0.5), spectral: 0 }, color: { mode: r.chance(0.6) ? 'cosine' : 'ramp', freq: 1, spread: 0.33 },
+      });
+      layers.push(ring);
+      const loop = { speed: +(r.range(0.25, 0.4) * tempo).toFixed(3), phase: 0, ease: r.pick(['outQuart', 'outExpo'] as const), hold: 0.15, loop: true };
+      anims[`${ring.id}.transform.scale`] = { min: 0.2, max: 1.7, ...loop };
+      anims[`${ring.id}.opacity`] = { min: 1, max: 0, ...loop, ease: 'linear' };
+    } else {
+      sky.shape.params.stages = 2; sky.shape.params.contrast = 2.2; sky.color = { mode: 'cosine', freq: r.range(0.6, 1.2), spread: r.range(0.08, 0.2) };
+    }
   }
 
   if (kind === 'seda' || kind === 'claro') {
@@ -254,17 +322,20 @@ export function generate(seed = newSeed(), archetype?: Archetype): Scene {
   }
 
   if (kind === 'volumen') {
-    const shapes: ShapeType[] = ['circle', 'box', 'polygon'];
+    const shapes: ShapeType[] = ['circle', 'box', 'polygon', 'superformula', 'superformula'];
     const t = r.pick(shapes);
     const main = makeLayer(t, 'lit', {
       name: SHAPES[t].label, palette: ramp(p, 0, r), warp: still,
-      shape: t === 'circle' ? { radius: r.range(0.2, 0.32) } : t === 'box' ? { width: r.range(0.4, 0.7), height: r.range(0.26, 0.4), corner: r.range(0.04, 0.12) } : { sides: r.int(3, 8), radius: r.range(0.22, 0.32), roundness: r.range(0.01, 0.05) },
+      shape: t === 'circle' ? { radius: r.range(0.2, 0.32) } : t === 'box' ? { width: r.range(0.4, 0.7), height: r.range(0.26, 0.4), corner: r.range(0.04, 0.12) }
+        : t === 'superformula' ? { size: r.range(0.22, 0.3), m: r.int(3, 8), n1: r.range(0.6, 3), n2: r.range(1.5, 5), n3: r.range(1.5, 5) }
+          : { sides: r.int(3, 8), radius: r.range(0.22, 0.32), roundness: r.range(0.01, 0.05) },
       shade: litParams(r, t === 'circle' ? { volume: r.range(0.5, 0.9), bevel: r.range(0, 0.03) } : {}),
       transform: { x: focus.x, y: focus.y * 0.5, rotation: t === 'polygon' ? r.range(-0.3, 0.3) : 0, scale: 1, blur: 0 },
     });
     layers.push(main);
-    if (r.chance(0.5)) {
-      const to = r.pick(shapes.filter(s => s !== t));
+    if (r.chance(0.35)) main.stack = { ...main.stack, count: r.int(3, 6), dx: r.range(-0.02, 0.02), dy: r.range(-0.02, 0.02), scale: r.range(1.03, 1.08), rotate: r.range(-0.08, 0.08), fade: r.range(0.55, 0.7), hue: r.range(-0.4, 0.4), irid: r.chance(0.6) ? r.range(0.3, 0.6) : 0 };
+    if (r.chance(0.5) && t !== 'superformula') {
+      const to = r.pick(shapes.filter(s => s !== t && s !== 'superformula'));
       main.morph = { to, params: to === 'circle' ? { radius: r.range(0.18, 0.26) } : to === 'box' ? { width: 0.45, height: 0.3, corner: 0.08 } : { sides: r.int(3, 6), radius: 0.28, roundness: 0.03 }, amount: 0 };
       anims[`${main.id}.morph.amount`] = anim(r, 0, 1, tempo, 'apple');
     } else {
@@ -310,7 +381,7 @@ export function generate(seed = newSeed(), archetype?: Archetype): Scene {
     shadex: '0.1', name: `${label} · ${seed}`, speed: 1, aspect, radius: 22,
     background: background(p, r, display), lights: lights.slice(0, MAX_LIGHTS),
     field: { warp: r.chance(0.6) ? +r.range(0.015, 0.04).toFixed(3) : 0, detail: +r.range(0, 0.3).toFixed(2), speed: +r.range(0.6, 1.2).toFixed(2) },
-    groups, layers, anims, finish: { ...finishFor(dark, r), ...(display ? { linear: 0, exposure: 1.2, vignette: 0, tonemap: 0.9 } : {}) },
+    groups, layers, anims, finish: { ...finishFor(dark, r), ...(display ? { linear: 0, exposure: 1.2, vignette: 0, tonemap: 0.9 } : {}), ...(kind === 'cosmos' ? { tonemap: 1, tonemapMode: r.pick([1, 2, 3]) } : {}) },
     meta: { seed, archetype: kind },
   };
 }
@@ -324,8 +395,9 @@ export function generate(seed = newSeed(), archetype?: Archetype): Scene {
 export function mutate(src: Scene, seed = newSeed(), amount = 0.25): Scene {
   const r = rng(seed);
   const s = clone(src);
-  const nudge = (bag: Record<string, number>, defs: { key: string; min: number; max: number; int?: boolean; safe?: [number, number] }[]) => {
+  const nudge = (bag: Record<string, number>, defs: { key: string; min: number; max: number; int?: boolean; safe?: [number, number]; options?: string[] }[]) => {
     for (const d of defs) {
+      if (d.options) continue; // modes are structure, not values
       if (d.key === 'count' && r.chance(0.7)) continue;
       const [a, b] = d.safe ?? [d.min, d.max];
       const v = (bag[d.key] ?? (a + b) / 2) + (b - a) * r.range(-amount, amount);

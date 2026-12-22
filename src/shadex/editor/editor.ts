@@ -2,7 +2,7 @@
  * Shadex Editor — framework-free so it can be mounted anywhere (React wrapper, plain page).
  * The editor only ever touches the IR; the renderer reads the IR every frame.
  */
-import { clone, newId, MAX_LIGHTS, MAX_REPEAT, type Ease, type Scene, type Layer, type Light, type Group, type ShapeType, type ShadeType, type BlendMode, type Hex } from '../core/ir';
+import { clone, newId, MAX_LIGHTS, MAX_REPEAT, MAX_SHEETS, type Ease, type Repeat, type Fusion, type Scene, type Layer, type Light, type Group, type ShapeType, type ShadeType, type BlendMode, type Hex } from '../core/ir';
 import { SHAPES, SHADES, defaults, type ParamDef } from '../core/primitives';
 import { PRESETS, PRESET_LABELS, makeLayer, makeLight, makeGroup } from '../core/presets';
 import { ShadexRenderer } from '../core/runtime';
@@ -65,11 +65,14 @@ const ICON = {
   symbol: '<svg viewBox="0 0 24 24"><path d="M12 3l3 6 6 .8-4.5 4.2 1.1 6L12 17l-5.6 3 1.1-6L3 9.8 9 9z"/></svg>',
   sweep: '<svg viewBox="0 0 24 24"><path d="M4 20L20 4"/><path d="M2 13l7-7M11 22l7-7" opacity=".4"/><path d="M15 3l1 2.5L18.5 6.5 16 7.5 15 10 14 7.5 11.5 6.5 14 5.5z"/></svg>',
   linear: '<svg viewBox="0 0 24 24"><path d="M3 17L21 7"/><path d="M3 12L15 5.5M9 18.5 21 12" opacity=".45"/></svg>',
+  superformula: '<svg viewBox="0 0 24 24"><path d="M12 3c1.5 4 3.5 5.5 8 6-3.5 2.4-4.3 4.5-3 9-3.6-2.6-6.4-2.6-10 0 1.3-4.5.5-6.6-3-9 4.5-.5 6.5-2 8-6z"/></svg>',
+  hopf: '<svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="4"/><ellipse cx="12" cy="12" rx="4" ry="9"/><ellipse cx="12" cy="12" rx="7" ry="6" transform="rotate(35 12 12)"/></svg>',
+  knot: '<svg viewBox="0 0 24 24"><path d="M12 4c4 0 6 3 4.5 6S9 13 7.5 16 8 21 12 20s5-4 3.5-7S8 10 7.5 7 8 4 12 4z"/></svg>',
   particles: '<svg viewBox="0 0 24 24"><circle cx="5" cy="6" r="1.4"/><circle cx="12" cy="4" r="1"/><circle cx="18" cy="9" r="1.6"/><circle cx="8" cy="14" r="1.1"/><circle cx="15" cy="17" r="1.3"/><circle cx="20" cy="20" r="1"/><circle cx="4" cy="20" r="1.2"/></svg>',
 };
 const icon = (k: keyof typeof ICON, cls = '') => { const s = h('span', { class: `sx-ico ${cls}` }); s.innerHTML = ICON[k]; return s; };
 
-const EASE_LABELS: [Ease, string][] = [['apple', 'Apple (lento–rápido–lento)'], ['smooth', 'Suave'], ['spring', 'Resorte (rebasa y se asienta)'], ['bounce', 'Rebote'], ['linear', 'Lineal']];
+const EASE_LABELS: [Ease, string][] = [['apple', 'Apple (lento–rápido–lento)'], ['smooth', 'Suave'], ['spring', 'Resorte (rebasa y se asienta)'], ['bounce', 'Rebote'], ['outQuart', 'Frenada (sale rápido, llega suave)'], ['outExpo', 'Disparo (explota y se frena)'], ['linear', 'Lineal']];
 const BLENDS: [BlendMode, string][] = [['normal', 'Normal'], ['add', 'Sumar luz'], ['screen', 'Trama'], ['multiply', 'Multiplicar']];
 const ASPECTS: [number, string][] = [[1.9, 'Tarjeta ancha'], [1.35, 'Tarjeta alta'], [16 / 9, 'Hero 16:9'], [1.6, 'Panorámica'], [1, 'Cuadrado'], [9 / 16, 'Móvil 9:16']];
 
@@ -498,9 +501,13 @@ export class ShadexEditor {
   /* layers ------------------------------------------------------------------------------------ */
   private addLayer(t: ShapeType) {
     this.record();
-    const flat = t === 'circle' || t === 'box' || t === 'polygon';
-    const shade: ShadeType = flat ? 'lit' : t === 'orb' ? 'glass' : t === 'blob' ? 'solid' : 'glow';
-    const l = makeLayer(t, shade, { palette: randomPalette(), warp: flat ? { amount: 0, scale: 1.5, speed: 0.15 } : undefined });
+    const flat = t === 'circle' || t === 'box' || t === 'polygon' || t === 'superformula';
+    const shade: ShadeType = flat ? 'lit' : t === 'orb' ? 'glass' : t === 'blob' ? 'solid' : t === 'knot' ? 'silk' : 'glow';
+    const l = makeLayer(t, shade, {
+      palette: randomPalette(), warp: flat || t === 'hopf' || t === 'knot' ? { amount: 0, scale: 1.5, speed: 0.15 } : undefined,
+      // many overlapping rings: a gentler glow so the centre does not burn out
+      shade: t === 'hopf' ? { intensity: 0.85, core: 1.1, fill: 0.15, halo: 0.12, edge: 0.15 } : undefined,
+    });
     if (shade === 'lit') this.ensureLights();
     this.scene.layers.push(l);
     this.sel = { kind: 'layer', id: l.id };
@@ -625,7 +632,7 @@ export class ShadexEditor {
         onclick: (e: Event) => { e.stopPropagation(); this.record(); l.visible = !l.visible; this.renderLayers(); this.changed(); },
       }, icon(l.visible ? 'eye' : 'eyeOff'));
       const gName = l.group ? this.scene.groups.find(g => g.id === l.group)?.name : undefined;
-      const tags = [gName ? `◇ ${gName}` : '', l.mask.source ? '◐ máscara' : '', l.morph.to ? `→ ${SHAPES[l.morph.to].label.toLowerCase()}` : '', (l.fusion.copies || l.fusion.with) ? '≈ fusión' : '', Object.keys(this.scene.anims).some(k => k.startsWith(`${l.id}.`)) ? '↔ animada' : ''].filter(Boolean);
+      const tags = [gName ? `◇ ${gName}` : '', l.mask.source ? '◐ máscara' : '', l.morph.to ? `→ ${SHAPES[l.morph.to].label.toLowerCase()}` : '', (l.fusion.copies || l.fusion.with) ? (l.fusion.with && l.fusion.op === 'subtract' ? '− resta' : l.fusion.with && l.fusion.op === 'intersect' ? '∩ intersección' : '≈ fusión') : '', l.repeat.mode !== 'none' ? '⁂ repetida' : '', l.stack.count > 1 ? `▤ ${l.stack.count} láminas` : '', Object.keys(this.scene.anims).some(k => k.startsWith(`${l.id}.`)) ? '↔ animada' : ''].filter(Boolean);
       const r = row({ kind: 'layer', id: l.id }, icon(l.shape.type as keyof typeof ICON, 'sx-ico--shape'), l.name,
         tags.length ? tags.join(' · ') : `${SHAPES[l.shape.type].label} · ${SHADES[l.shade.type].label}`,
         h('div', { class: 'sx-layer__actions' },
@@ -743,11 +750,16 @@ export class ShadexEditor {
         ...EASE_LABELS.map(([v, l]) => h('option', { value: v }, l))) as HTMLSelectElement;
       easeSel.value = a.ease ?? 'linear';
       easeSel.addEventListener('change', () => { this.record(); a.ease = easeSel.value as Ease; this.changed(); });
+      const modeSel = h('select', { class: 'sx-select sx-select--sm', title: 'Ida y vuelta, o bucle que reinicia (pulsos)' },
+        h('option', { value: 'pp' }, 'Ida y vuelta'), h('option', { value: 'loop' }, 'Bucle (reinicia)')) as HTMLSelectElement;
+      modeSel.value = a.loop ? 'loop' : 'pp';
+      modeSel.addEventListener('change', () => { this.record(); a.loop = modeSel.value === 'loop'; this.changed(); });
       const hold = h('input', { type: 'number', min: '0', max: '0.9', step: '0.05', value: String(a.hold ?? 0), class: 'sx-num sx-num--sm', title: 'Pausa en cada extremo (0–0.9)' }) as HTMLInputElement;
       hold.addEventListener('change', () => { const v = parseFloat(hold.value); if (!Number.isFinite(v)) return; this.record(); a.hold = Math.min(0.9, Math.max(0, v)); this.changed(); });
       animRow.replaceChildren(
         h('div', { class: 'sx-anim__line' }, box('Mín', 'min', def.step), box('Máx', 'max', def.step), box('Vel', 'speed', 0.01)),
-        h('div', { class: 'sx-anim__line' }, h('label', { class: 'sx-anim__box sx-anim__box--wide' }, h('span', {}, 'Curva'), easeSel), h('label', { class: 'sx-anim__box' }, h('span', {}, 'Pausa'), hold)));
+        h('div', { class: 'sx-anim__line' }, h('label', { class: 'sx-anim__box sx-anim__box--wide' }, h('span', {}, 'Curva'), easeSel), h('label', { class: 'sx-anim__box' }, h('span', {}, 'Pausa'), hold)),
+        h('div', { class: 'sx-anim__line' }, h('label', { class: 'sx-anim__box sx-anim__box--wide' }, h('span', {}, 'Modo'), modeSel)));
     };
     animBtn.addEventListener('click', () => {
       this.record();
@@ -825,6 +837,10 @@ export class ShadexEditor {
       let group: string | undefined;
       for (const d of defs) {
         if (d.group && d.group !== group) { group = d.group; out.push(h('div', { class: 'sx-subhead' }, d.group)); }
+        if (d.options) {
+          out.push(this.select<string>(d.label, d.options.map((o, i) => [String(i), o] as [string, string]), () => String(Math.round(bag[d.key] ?? d.default)), v => { bag[d.key] = parseInt(v, 10); this.renderInspector(); }));
+          continue;
+        }
         out.push(this.slider(d, () => bag[d.key] ?? d.default, v => { bag[d.key] = d.int ? Math.round(v) : v; }, `${prefix}.${d.key}`));
       }
       return out;
@@ -844,11 +860,18 @@ export class ShadexEditor {
       h('p', { class: 'sx-hintline' }, shapeDef.hint),
       this.section('Forma', true, rndBtn, shapeSel, ...paramSliders(shapeDef.params, l.shape.params, `${l.id}.shape`)),
       this.section('Material', true, null, shadeSel, h('div', { class: 'sx-field' }, h('label', { class: 'sx-field__label' }, 'Paleta'), palette), h('div', { class: 'sx-row-end' }, palBtn), litNote, ...paramSliders(shadeDef.params, l.shade.params, `${l.id}.shade`)),
+      this.section('Color y espectro', l.color.mode !== 'ramp' || l.chroma.amount > 0 || l.chroma.spectral !== 0, null,
+        this.select<string>('Lectura de la paleta', [['ramp', 'Degradado (sombra → medio → luz)'], ['cosine', 'Paleta coseno (ciclos de color)']], () => l.color.mode, v => { l.color.mode = v as 'ramp' | 'cosine'; this.renderInspector(); }),
+        l.color.mode === 'cosine' ? this.slider({ label: 'Ciclos de color', min: 0.1, max: 4, step: 0.01, default: 1 }, () => l.color.freq, v => { l.color.freq = v; }, `${l.id}.color.freq`) : null,
+        l.color.mode === 'cosine' ? this.slider({ label: 'Separación de canales (0 = monocromo, 0.33 = arcoíris)', min: 0, max: 1, step: 0.01, default: 0.33 }, () => l.color.spread, v => { l.color.spread = v; }, `${l.id}.color.spread`) : null,
+        this.slider({ label: 'Aberración cromática', min: 0, max: 1, step: 0.01, default: 0 }, () => l.chroma.amount, v => { const was = l.chroma.amount > 0; l.chroma.amount = v; if (was !== v > 0) this.renderLayers(); }, `${l.id}.chroma.amount`),
+        l.chroma.amount > 0 ? h('p', { class: 'sx-hintline' }, 'Separa rojo, verde y azul como una lente: la capa se calcula tres veces, úsala con moderación en móvil.') : null,
+        shapeDef.instanced ? this.slider({ label: 'Espectro entre copias (arcoíris)', min: -1, max: 1, step: 0.01, default: 0 }, () => l.chroma.spectral, v => { l.chroma.spectral = v; }, `${l.id}.chroma.spectral`) : null),
       this.section('Movimiento orgánico', false, null,
         this.slider({ label: 'Intensidad del ruido', min: 0, max: 0.5, step: 0.005, default: 0.04 }, () => l.warp.amount, v => { l.warp.amount = v; }, `${l.id}.warp.amount`),
         this.slider({ label: 'Escala del ruido', min: 0.2, max: 8, step: 0.05, default: 1.5 }, () => l.warp.scale, v => { l.warp.scale = v; }, `${l.id}.warp.scale`),
         this.slider({ label: 'Velocidad', min: 0, max: 2, step: 0.01, default: 0.15 }, () => l.warp.speed, v => { l.warp.speed = v; }, `${l.id}.warp.speed`)),
-      this.section('Fusión y transformación', !!(l.morph.to || l.fusion.copies || l.fusion.with), null,
+      this.section('Fusión, booleanas y transformación', !!(l.morph.to || l.fusion.copies || l.fusion.with), null,
         h('p', { class: 'sx-hintline' }, 'Transforma el contorno en otra forma o fúndelo con otras como un líquido. Activa ↔ en “Mezcla” o “Suavidad” para animarlo.'),
         this.select<string>('Transformar en', [['', 'No transformar'], ...(Object.keys(SHAPES) as ShapeType[]).map(k => [k, SHAPES[k].label] as [string, string])],
           () => l.morph.to ?? '', v => {
@@ -861,11 +884,32 @@ export class ShadexEditor {
         SHAPES[l.shape.type].instanced
           ? this.select<string>('Copias', [['sep', 'Separadas'], ['fuse', 'Fundidas como líquido']], () => l.fusion.copies ? 'fuse' : 'sep', v => { l.fusion.copies = v === 'fuse'; this.renderLayers(); })
           : null,
-        this.select<string>('Fusionar con', [['', 'Ninguna capa'], ...this.scene.layers.filter(o => o.id !== l.id).map(o => [o.id, `${o.name}${o.visible ? '' : ' (oculta)'}`] as [string, string])],
+        this.select<string>('Combinar con la capa', [['', 'Ninguna capa'], ...this.scene.layers.filter(o => o.id !== l.id).map(o => [o.id, `${o.name}${o.visible ? '' : ' (oculta)'}`] as [string, string])],
           () => l.fusion.with ?? '', v => { l.fusion.with = v || null; this.renderLayers(); this.renderInspector(); }),
-        (l.fusion.copies || l.fusion.with) ? this.slider({ label: 'Suavidad de la fusión', min: 0, max: 0.4, step: 0.002, default: 0.08 }, () => l.fusion.smooth, v => { l.fusion.smooth = v; }, `${l.id}.fusion.smooth`) : null,
-        l.fusion.with ? h('p', { class: 'sx-hintline' }, 'Oculta la otra capa para ver una sola forma fundida; esta capa pone el material.') : null),
-      this.section('Deformación', Object.entries(l.deform).some(([k, v]) => ['twist', 'bend', 'wave', 'pinch'].includes(k) && v !== 0), null,
+        l.fusion.with ? this.select<Fusion['op']>('Operación', [['union', 'Unir (fundir)'], ['subtract', 'Restar (recortar)'], ['intersect', 'Intersectar']], () => l.fusion.op ?? 'union', v => { l.fusion.op = v; this.renderLayers(); }) : null,
+        (l.fusion.copies || l.fusion.with) ? this.slider({ label: 'Suavidad del borde (0 = nítido)', min: 0, max: 0.4, step: 0.002, default: 0.08 }, () => l.fusion.smooth, v => { l.fusion.smooth = v; }, `${l.id}.fusion.smooth`) : null,
+        l.fusion.with ? h('p', { class: 'sx-hintline' }, 'Oculta la otra capa para ver solo el resultado; esta capa pone el material. Restar sirve para huecos y medias lunas; intersectar, para quedarte con lo común.') : null),
+      this.section('Repetición en la capa', l.repeat.mode !== 'none', null,
+        h('p', { class: 'sx-hintline' }, 'Repite la forma sin coste extra: se calcula una sola vez. Cada copia recibe sus propias luces.'),
+        this.select<Repeat['mode']>('Modo', [['none', 'Sin repetir'], ['polar', 'En círculo'], ['grid', 'Rejilla'], ['hex', 'Panal hexagonal']], () => l.repeat.mode, v => { l.repeat.mode = v; this.renderInspector(); this.renderLayers(); }),
+        l.repeat.mode === 'polar' ? this.slider({ label: 'Copias', min: 1, max: 32, step: 1, default: 6 }, () => l.repeat.count, v => { l.repeat.count = Math.round(v); }, `${l.id}.repeat.count`) : null,
+        l.repeat.mode === 'polar' ? this.slider({ label: 'Radio', min: 0, max: 1, step: 0.005, default: 0.25 }, () => l.repeat.radius, v => { l.repeat.radius = v; }, `${l.id}.repeat.radius`) : null,
+        l.repeat.mode === 'grid' || l.repeat.mode === 'hex' ? this.slider({ label: 'Separación', min: 0.02, max: 1, step: 0.005, default: 0.3 }, () => l.repeat.spacing, v => { l.repeat.spacing = v; }, `${l.id}.repeat.spacing`) : null,
+        l.repeat.mode === 'grid' ? this.slider({ label: 'Separación vertical', min: 0.02, max: 1, step: 0.005, default: 0.3 }, () => l.repeat.spacingY, v => { l.repeat.spacingY = v; }, `${l.id}.repeat.spacingY`) : null,
+        l.repeat.mode === 'grid' || l.repeat.mode === 'hex' ? this.slider({ label: 'Copias a cada lado (0 = infinito)', min: 0, max: 12, step: 1, default: 0 }, () => l.repeat.limit, v => { l.repeat.limit = Math.round(v); }, `${l.id}.repeat.limit`) : null),
+      this.section('Láminas de glow', l.stack.count > 1 || l.stack.irid > 0, null,
+        h('p', { class: 'sx-hintline' }, 'La capa se repite detrás de sí misma: cada lámina se desplaza, crece, gira, se desvanece y cambia de tono. Con iridiscencia, cada una refleja otro color como una película fina.'),
+        this.slider({ label: 'Láminas', min: 1, max: MAX_SHEETS, step: 1, default: 1 }, () => l.stack.count, v => { l.stack.count = Math.round(v); this.renderLayers(); }, `${l.id}.stack.count`),
+        this.slider({ label: 'Desplazamiento horizontal', min: -0.1, max: 0.1, step: 0.001, default: 0.02 }, () => l.stack.dx, v => { l.stack.dx = v; }, `${l.id}.stack.dx`),
+        this.slider({ label: 'Desplazamiento vertical', min: -0.1, max: 0.1, step: 0.001, default: -0.015 }, () => l.stack.dy, v => { l.stack.dy = v; }, `${l.id}.stack.dy`),
+        this.slider({ label: 'Escala por lámina', min: 0.8, max: 1.3, step: 0.005, default: 1.04 }, () => l.stack.scale, v => { l.stack.scale = v; }, `${l.id}.stack.scale`),
+        this.slider({ label: 'Giro por lámina', min: -0.6, max: 0.6, step: 0.005, default: 0 }, () => l.stack.rotate, v => { l.stack.rotate = v; }, `${l.id}.stack.rotate`),
+        this.slider({ label: 'Desvanecimiento', min: 0.2, max: 1, step: 0.01, default: 0.7 }, () => l.stack.fade, v => { l.stack.fade = v; }, `${l.id}.stack.fade`),
+        this.slider({ label: 'Cambio de tono', min: -1.5, max: 1.5, step: 0.01, default: 0.25 }, () => l.stack.hue, v => { l.stack.hue = v; }, `${l.id}.stack.hue`),
+        this.slider({ label: 'Iridiscencia', min: 0, max: 1, step: 0.01, default: 0 }, () => l.stack.irid, v => { l.stack.irid = v; this.renderLayers(); }, `${l.id}.stack.irid`),
+        this.slider({ label: 'Bandas de color', min: 1, max: 20, step: 0.1, default: 6 }, () => l.stack.iridScale, v => { l.stack.iridScale = v; }, `${l.id}.stack.iridScale`),
+        this.slider({ label: 'Velocidad del color', min: -2, max: 2, step: 0.01, default: 0.3 }, () => l.stack.iridSpeed, v => { l.stack.iridSpeed = v; }, `${l.id}.stack.iridSpeed`)),
+      this.section('Deformación', Object.entries(l.deform).some(([k, v]) => ['twist', 'bend', 'wave', 'pinch', 'polar', 'lens'].includes(k) && v !== 0), null,
         h('p', { class: 'sx-hintline' }, 'Distorsiona la forma como los filtros de Photoshop. Usa ↔ para que vaya y vuelva.'),
         this.slider({ label: 'Remolino', min: -8, max: 8, step: 0.01, default: 0 }, () => l.deform.twist, v => { l.deform.twist = v; }, `${l.id}.deform.twist`),
         this.slider({ label: 'Radio del remolino', min: 0.05, max: 1.5, step: 0.01, default: 0.5 }, () => l.deform.twistRadius, v => { l.deform.twistRadius = v; }, `${l.id}.deform.twistRadius`),
@@ -873,7 +917,12 @@ export class ShadexEditor {
         this.slider({ label: 'Ondular', min: 0, max: 0.3, step: 0.002, default: 0 }, () => l.deform.wave, v => { l.deform.wave = v; }, `${l.id}.deform.wave`),
         this.slider({ label: 'Frecuencia de onda', min: 0.5, max: 40, step: 0.1, default: 6 }, () => l.deform.waveFreq, v => { l.deform.waveFreq = v; }, `${l.id}.deform.waveFreq`),
         this.slider({ label: 'Velocidad de onda', min: -6, max: 6, step: 0.01, default: 1 }, () => l.deform.waveSpeed, v => { l.deform.waveSpeed = v; }, `${l.id}.deform.waveSpeed`),
-        this.slider({ label: 'Inflar (+) · pellizcar (−)', min: -0.9, max: 0.9, step: 0.01, default: 0 }, () => l.deform.pinch, v => { l.deform.pinch = v; }, `${l.id}.deform.pinch`)),
+        this.slider({ label: 'Inflar (+) · pellizcar (−)', min: -0.9, max: 0.9, step: 0.01, default: 0 }, () => l.deform.pinch, v => { l.deform.pinch = v; }, `${l.id}.deform.pinch`),
+        h('div', { class: 'sx-subhead' }, 'Coordenadas polares'),
+        this.slider({ label: 'Polar (bandas → anillos)', min: 0, max: 1, step: 0.01, default: 0 }, () => l.deform.polar, v => { l.deform.polar = v; }, `${l.id}.deform.polar`),
+        this.slider({ label: 'Repeticiones angulares', min: 0.25, max: 8, step: 0.05, default: 1 }, () => l.deform.polarScale, v => { l.deform.polarScale = v; }, `${l.id}.deform.polarScale`),
+        h('div', { class: 'sx-subhead' }, 'Lente gravitacional'),
+        this.slider({ label: 'Radio de Einstein (curva la forma alrededor del centro)', min: -0.6, max: 0.6, step: 0.005, default: 0 }, () => l.deform.lens, v => { l.deform.lens = v; }, `${l.id}.deform.lens`)),
       this.section('Máscara', !!l.mask.source, null,
         this.select<string>('Recortar con la forma de', [['', 'Sin máscara'], ...this.scene.layers.filter(o => o.id !== l.id).map(o => [o.id, `${o.name}${o.visible ? '' : ' (oculta)'}`] as [string, string])],
           () => l.mask.source ?? '', v => { l.mask.source = v || null; this.renderLayers(); this.renderInspector(); }),
@@ -1008,6 +1057,7 @@ export class ShadexEditor {
       h('p', { class: 'sx-hintline' }, 'Se aplica a toda la pieza. Aquí vive buena parte del “look” de producto.'),
       this.section('Color', true, null,
         this.slider({ label: 'Exposición', min: 0.2, max: 3, step: 0.01, default: 1 }, () => f.exposure, v => { f.exposure = v; }, 'finish.exposure'),
+        this.select<string>('Curva de tono', [['0', 'Suave (por defecto)'], ['1', 'Filmica ACES'], ['2', 'Tanh (neón contenido)'], ['3', 'Exponencial (luz acumulada)']], () => String(f.tonemapMode ?? 0), v => { f.tonemapMode = parseInt(v, 10); }),
         this.slider({ label: 'Suavizar brillos', min: 0, max: 1, step: 0.01, default: 0.8 }, () => f.tonemap, v => { f.tonemap = v; }, 'finish.tonemap'),
         this.slider({ label: 'Contraste', min: 0.5, max: 1.6, step: 0.01, default: 1.04 }, () => f.contrast, v => { f.contrast = v; }, 'finish.contrast'),
         this.slider({ label: 'Saturación', min: 0, max: 2, step: 0.01, default: 1.05 }, () => f.saturation, v => { f.saturation = v; }, 'finish.saturation'),

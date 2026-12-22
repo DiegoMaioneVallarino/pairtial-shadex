@@ -9,7 +9,7 @@
  * Coordinate chain for a layer:  world ─(symbol instance)→ symbol space ─(layer transform)→ layer space
  *                                  ─(deform: twist/bend/wave/pinch)→ ─(organic warp)→ shape
  */
-import { MAX_INSTANCES, MAX_LIGHTS, MAX_REPEAT, EASES, type Scene, type Layer, type Anim, type Ease } from './ir';
+import { MAX_INSTANCES, MAX_LIGHTS, MAX_REPEAT, MAX_SHEETS, EASES, type Scene, type Layer, type Anim, type Ease } from './ir';
 import { SHAPES, SHADES, GLSL_COMMON, GLSL_SHAPES, GLSL_SHADES, GLSL_PERIM, PERIM_FN, SHAPE_FN, SHADE_FN } from './primitives';
 
 export type Vec3 = [number, number, number];
@@ -57,13 +57,19 @@ export function ease(x: number, m: number): number {
   if (m < 1.5) return x * x * (3 - 2 * x);
   if (m < 2.5) return x < 0.5 ? 16 * x ** 5 : 1 - Math.pow(-2 * x + 2, 5) * 0.5;
   if (m < 3.5) return 1 - Math.exp(-6 * x) * Math.cos(9 * x) * (1 - x);
+  if (m > 5.5) return x >= 1 ? 1 : 1 - Math.pow(2, -10 * x);
+  if (m > 4.5) return 1 - (1 - x) ** 4;
   const n = 7.5625, d = 2.75;
   if (x < 1 / d) return n * x * x;
   if (x < 2 / d) { x -= 1.5 / d; return n * x * x + 0.75; }
   if (x < 2.5 / d) { x -= 2.25 / d; return n * x * x + 0.9375; }
   x -= 2.625 / d; return n * x * x + 0.984375;
 }
-export function animCurve(ph: number, hold: number, m: number): number {
+export function animCurve(ph: number, hold: number, m: number, loop = false): number {
+  if (loop) {
+    const x = Math.min(1, Math.max(0, (((ph % 1) + 1) % 1) / Math.max(1 - hold, 1e-3)));
+    return ease(x, m);
+  }
   const c = ((((ph * 0.5) % 1) + 1) % 1) * 2;
   const up = c < 1;
   let x = up ? c : c - 1;
@@ -72,14 +78,17 @@ export function animCurve(ph: number, hold: number, m: number): number {
   return up ? e : 1 - e;
 }
 export const animValue = (a: Anim, t: number) =>
-  a.min + (a.max - a.min) * animCurve(a.phase + t * a.speed, a.hold ?? 0, easeIndex(a.ease));
+  a.min + (a.max - a.min) * animCurve(a.phase + t * a.speed, a.hold ?? 0, easeIndex(a.ease), !!a.loop);
+
+const stacked = (l: Layer) => !!l.stack && (l.stack.count > 1 || l.stack.irid > 0);
+const chromatic = (l: Layer) => (l.chroma?.amount ?? 0) > 0;
 
 /** Anything that changes the shape of the program. Values are not part of it. */
 export function structureKey(s: Scene): string {
   const lights = (s.lights ?? []).slice(0, MAX_LIGHTS).map(l => l.enabled ? l.kind[0] + (l.role ?? 'both')[0] : '-').join('');
   const groups = (s.groups ?? []).map(g => `${g.id}:${g.mode}`).join(',');
   const layers = s.layers
-    .map(l => l.visible ? `${l.id}/${l.shape.type}/${l.shade.type}/${l.blend}/${l.group ?? ''}/${l.mask?.source ?? ''}/${l.morph?.to ?? ''}/${l.fusion?.copies ? 1 : 0}/${l.fusion?.with ?? ''}` : '-')
+    .map(l => l.visible ? `${l.id}/${l.shape.type}/${l.shade.type}/${l.blend}/${l.group ?? ''}/${l.mask?.source ?? ''}/${l.morph?.to ?? ''}/${l.fusion?.copies ? 1 : 0}/${l.fusion?.with ?? ''}/${stacked(l) ? 's' : ''}${chromatic(l) ? 'c' : ''}` : '-')
     .join('|');
   const anims = Object.keys(s.anims ?? {}).sort().join(',');
   return `${lights}#${groups}#${layers}#${anims}`;
@@ -109,7 +118,8 @@ export function compile(scene: Scene, mode: 'runtime' | 'export' = 'runtime'): C
       const A = (k: 'min' | 'max' | 'speed' | 'phase' | 'hold') =>
         mode === 'export' ? num(a[k] ?? 0) : uni(`${name}_a${k[0]}${k[1]}`, 'f', s => s.anims[path]?.[k] ?? 0);
       const E = mode === 'export' ? num(easeIndex(a.ease)) : uni(`${name}_aea`, 'f', s => easeIndex(s.anims[path]?.ease));
-      return `mix(${A('min')},${A('max')},sx_anim(${A('phase')}+sx_T*${A('speed')},${A('hold')},${E}))`;
+      const LP = mode === 'export' ? num(a.loop ? 1 : 0) : uni(`${name}_alp`, 'f', s => (s.anims[path]?.loop ? 1 : 0));
+      return `mix(${A('min')},${A('max')},sx_anim(${A('phase')}+sx_T*${A('speed')},${A('hold')},${E},${LP}))`;
     }
     if (mode === 'export') return num(get(scene));
     return uni(name, 'f', get);
@@ -216,6 +226,10 @@ ${callEach(lightIdx, 'acc+=vec3(pos*I,I);')}
     const T = (k: keyof Layer['transform']) => f(u(`t${k}`), s => L(s).transform[k], `${id}.transform.${k}`);
     const D = (k: keyof Layer['deform']) => f(u(`d${k}`), s => L(s).deform[k], `${id}.deform.${k}`);
     const W = (k: keyof Layer['warp']) => f(u(`w${k}`), s => L(s).warp[k], `${id}.warp.${k}`);
+    const RPM: Record<string, number> = { none: 0, polar: 1, grid: 2, hex: 3 };
+    const RP = (k: keyof Layer['repeat']) => k === 'mode'
+      ? f(u('rpm'), s => RPM[L(s).repeat?.mode ?? 'none'] ?? 0)
+      : f(u(`rp${k}`), s => (L(s).repeat?.[k] as number) ?? 0, `${id}.repeat.${k}`);
     const shapeArgs = SHAPES[layer.shape.type].params.map(d => f(u(`s_${d.key}`), s => L(s).shape.params[d.key] ?? d.default, `${id}.shape.${d.key}`));
     const tx = T('x'), ty = T('y'), rot = T('rotation'), scl = T('scale'), blur = T('blur');
     const morphTo = layer.morph?.to ?? null;
@@ -225,20 +239,25 @@ ${callEach(lightIdx, 'acc+=vec3(pos*I,I);')}
     const code = `  float sc=max(${scl},.01);
   vec2 q=sx_rot(-gr)*(wp-go)/gs;
   vec2 p=sx_rot(-${rot})*(q-vec2(${tx},${ty}))/sc;
-  float S=sc*gs, R=${rot}+gr;
+  vec2 rpO; float rpR;
+  p=sx_repeat(p,${RP('mode')},${RP('count')},${RP('radius')},${RP('spacing')},${RP('spacingY')},${RP('limit')},rpO,rpR);
+  float S=sc*gs, R=${rot}+gr+rpR;
   float lpx=(px+${blur})/S;
-  p=sx_deform(p,t,${D('twist')},${D('twistRadius')},${D('bend')},${D('wave')},${D('waveFreq')},${D('waveSpeed')},${D('pinch')});
+  p=sx_deform(p,t,${D('twist')},${D('twistRadius')},${D('bend')},${D('wave')},${D('waveFreq')},${D('waveSpeed')},${D('pinch')},${D('polar')},${D('polarScale')},${D('lens')});
   p=sx_warp(p,${W('amount')},${W('scale')},${W('speed')},t);`;
     const raw = (i: string, at: string) => `${SHAPE_FN[layer.shape.type]}(${at},${i},t,lpx${shapeArgs.length ? ',' + shapeArgs.join(',') : ''})`;
     const shapeCall = (i: string, at = 'p') => morphTo
       ? `sx_morph(${raw(i, at)},${SHAPE_FN[morphTo]}(${at},${i},t,lpx${morphArgs.length ? ',' + morphArgs.join(',') : ''}),${morphAmt},lpx)`
       : raw(i, at);
     const inst = SHAPES[layer.shape.type].instanced;
+    const maxI = SHAPES[layer.shape.type].maxInstances ?? MAX_INSTANCES;
     /** declares Hit `name`: every copy merged (smoothly when k>0) */
     const unionInto = (name: string, at: string, k: string) => inst
-      ? `Hit ${name}; for(int i=0;i<${MAX_INSTANCES};i++){ if(float(i)>=${shapeArgs[0]}) break; Hit hi=${shapeCall('float(i)', at)}; if(i==0) ${name}=hi; else ${name}=sx_smin(${name},hi,${k},lpx); }`
+      ? `Hit ${name}; for(int i=0;i<${maxI};i++){ if(float(i)>=${shapeArgs[0]}) break; Hit hi=${shapeCall('float(i)', at)}; if(i==0) ${name}=hi; else ${name}=sx_smin(${name},hi,${k},lpx); }`
       : `Hit ${name}=${shapeCall('0.', at)};`;
-    return { code, shapeCall, shapeArgs, tx, ty, rot, scl, unionInto, fuseK, inst, morphTo, morphArgs, morphAmt };
+    const OPS: Record<string, number> = { union: 0, subtract: 1, intersect: 2 };
+    const fuseOp = f(u('fop'), s => OPS[L(s).fusion?.op ?? 'union'] ?? 0);
+    return { code, shapeCall, shapeArgs, tx, ty, rot, scl, unionInto, fuseK, fuseOp, inst, maxI, morphTo, morphArgs, morphAmt };
   };
 
   // outline of another layer, evaluated in the caller's symbol space: used by masks and fusion
@@ -277,6 +296,7 @@ ${sp.code}
     const [pa, pb, pc] = [0, 1, 2].map(k => c(u(`pal${k}`), s => L(s).shade.palette[k]));
     const additive = layer.blend === 'add' || layer.blend === 'screen';
     const accumulate = additive ? 'acc+=s;' : 'acc=acc*(1.-s.a)+s;';
+    const withIdx = layer.fusion?.with ? scene.layers.findIndex(l => l.id === layer.fusion.with) : -1;
     const isLit = layer.shade.type === 'lit';
     const shadeCall = `${SHADE_FN[layer.shade.type]}(h,wp,cw,${pa},${pb},${pc},t,${isLit ? 'gI,gO,' : ''}${shadeArgs.join(',')})`;
     // spatial glow: integrate the light emitted along the whole outline (lit material, closed shapes)
@@ -300,9 +320,11 @@ ${sp.code}
           vec2 b=${perimCall('u', instExpr('ii'))};
           vec2 b2=${perimCall('u+1./spi', instExpr('ii'))};
           float ds=length(b2-b)*S;
-          vec2 bw=go+sx_rot(gr)*((vec2(${sp.tx},${sp.ty})+sx_rot(${sp.rot})*(b*sc))*gs);
+          vec2 bw=go+sx_rot(gr)*((vec2(${sp.tx},${sp.ty})+sx_rot(${sp.rot})*((rpO+sx_rot(rpR)*b)*sc))*gs);
           vec4 L=sx_lights(bw,t);
           float em=pow(clamp(1.-exp(-L.a*1.1),0.,1.),1.7)*ds;
+          ${withIdx >= 0 && withIdx !== idx ? `{ float S3,R3; float od=sx_hit${withIdx}(bw,t,px,go,gr,gs,S3,R3).sd*S3; float kk=max(${sp.fuseK},.004);
+            em*=${sp.fuseOp}>1.5?smoothstep(kk,-kk,od):smoothstep(-kk,kk,od); }` : ''}
           vec2 dv=(p-b)*S; float d2=dot(dv,dv);
           float wi=em*exp(-d2/(2.*ri*ri))/(2.5066*ri), wo=em*exp(-d2/(2.*ro*ro))/(2.5066*ro);
           gI+=vec4(L.rgb*wi,wi); gO+=vec4(L.rgb*wo,wo);
@@ -313,25 +335,26 @@ ${sp.code}
     const shadowPre = castsShadow
       ? `  vec3 lc=sx_lightCenter(t);
   vec2 lcl=sx_rot(-${sp.rot})*((sx_rot(-gr)*(lc.xy-go)/gs)-vec2(${sp.tx},${sp.ty}))/sc;
-  vec2 so=-normalize(lcl+vec2(1e-4))*${shadeArg.shadowDist}/S;\n`
+  vec2 so=sx_rot(-rpR)*(-normalize(lcl+vec2(1e-4)))*${shadeArg.shadowDist}/S;\n`
       : '';
     const shadowOf = (i: string) => castsShadow
       ? `{ Hit hs=${sp.shapeCall(i, 'p-so')};
       float sa=${shadeArg.shadow}*(1.-smoothstep(-${shadeArg.shadowDist}*.5-.004,${shadeArg.shadowDist}*.9+.01,hs.sd*S))*hs.m;
       acc=acc*(1.-sa)+vec4(0.,0.,0.,sa); }`
       : '';
-    const withIdx = layer.fusion?.with ? scene.layers.findIndex(l => l.id === layer.fusion.with) : -1;
     const fuseWith = (hn: string) => withIdx >= 0 && withIdx !== idx
-      ? `{ float S2,R2; Hit o=sx_hit${withIdx}(wp,t,px,go,gr,gs,S2,R2); ${hn}=sx_smin(${hn},sx_rebase(o,S2,R2,S,R),${sp.fuseK},lpx); }`
+      ? `{ float S2,R2; Hit o=sx_hit${withIdx}(wp,t,px,go,gr,gs,S2,R2); ${hn}=sx_bool(${hn},sx_rebase(o,S2,R2,S,R),${sp.fuseK},lpx,${sp.fuseOp}); }`
       : '';
-    const shadeHit = `vec2 cw=wp-(sx_rot(R)*h.g)*h.sd*S;
+    const spectral = f(u('csp'), s => L(s).chroma?.spectral ?? 0, `${id}.chroma.spectral`);
+    const shadeHit = (i: string) => `vec2 cw=wp-(sx_rot(R)*h.g)*h.sd*S;
     vec4 s=${shadeCall};
+    ${shape.instanced && i !== '0.' ? `if(${spectral}!=0.) s.rgb=max(sx_hue(s.rgb,${spectral}*TAU*${i}/max(${sp.shapeArgs[0]},1.)),0.);` : ''}
     ${accumulate}`;
     const hitAndShade = (i: string) => `${shadowOf(i)}
     Hit h=${sp.shapeCall(i)};
     ${fuseWith('h')}
     ${glowCode(() => i, '1.')}
-    ${shadeHit}`;
+    ${shadeHit(i)}`;
     const fusedCopies = shape.instanced && !!layer.fusion?.copies;
     const body = fusedCopies
       ? `${shadowPre}  {
@@ -341,10 +364,10 @@ ${sp.code}
     ${sp.unionInto('h', 'p', sp.fuseK)}
     ${fuseWith('h')}
     ${glowCode(ii => ii, sp.shapeArgs[0])}
-    ${shadeHit}
+    ${shadeHit('0.')}
   }`
       : shape.instanced
-        ? `${shadowPre}  for(int i=0;i<${MAX_INSTANCES};i++){
+        ? `${shadowPre}  for(int i=0;i<${sp.maxI};i++){
     if(float(i)>=${sp.shapeArgs[0]}) break;
     ${hitAndShade('float(i)')}
   }`
@@ -358,12 +381,25 @@ ${sp.code}
     layerFns.push(`
 // ${safeComment(layer.name)} — ${shape.label} · ${shade.label}
 vec4 sx_layer${idx}(vec2 wp,float t,float px,vec2 go,float gr,float gs){
+  sx_PM=${f(u('cpm'), s => (L(s).color?.mode === 'cosine' ? 1 : 0))}; sx_PF=${f(u('cpf'), s => L(s).color?.freq ?? 1, `${id}.color.freq`)}; sx_PS=${f(u('cps'), s => L(s).color?.spread ?? 0.33, `${id}.color.spread`)};
 ${sp.code}
   vec4 acc=vec4(0.);
 ${body}
 ${masking}
   return acc;
 }`);
+    let fn = `sx_layer${idx}`;
+    if (chromatic(layer)) {
+      // chromatic aberration: R, G and B read the layer at slightly different scales around its origin
+      const ca = f(u('cam'), s => L(s).chroma.amount, `${id}.chroma.amount`);
+      layerFns.push(`
+vec4 sx_layerC${idx}(vec2 wp,float t,float px,vec2 go,float gr,float gs){
+  float e=${ca}*.08;
+  vec4 r=sx_layer${idx}(wp,t,px,go,gr,gs*(1.+e)), g=sx_layer${idx}(wp,t,px,go,gr,gs), b=sx_layer${idx}(wp,t,px,go,gr,gs*(1.-e));
+  return vec4(r.r,g.g,b.b,(r.a+g.a+b.a)/3.);
+}`);
+      fn = `sx_layerC${idx}`;
+    }
     const op = f(u('op'), s => L(s).opacity, `${id}.opacity`);
     const blend = {
       normal: `col=col*(1.-L.a*${op})+L.rgb*${op};`,
@@ -371,7 +407,22 @@ ${masking}
       screen: `{ vec3 a=L.rgb*${op}; col=col+a-col*min(a,vec3(1.)); }`,
       multiply: `col=mix(col,col*(L.rgb/max(L.a,1e-4)),clamp(L.a*${op},0.,1.));`,
     }[layer.blend];
-    layerCall.set(layer.id, (go, gr, gs) => `{ vec4 L=sx_layer${idx}(p,t,px,${go},${gr},${gs}); ${blend} }`);
+    if (!stacked(layer)) {
+      layerCall.set(layer.id, (go, gr, gs) => `{ vec4 L=${fn}(p,t,px,${go},${gr},${gs}); ${blend} }`);
+    } else {
+      // stack of glow sheets, drawn back to front; the front sheet (0) is the layer itself
+      const ST = (k: keyof Layer['stack']) => f(u(`st${k}`), s => L(s).stack[k], `${id}.stack.${k}`);
+      layerCall.set(layer.id, (go, gr, gs) => `for(int sh=${MAX_SHEETS - 1};sh>=0;sh--){
+    float fs=float(sh); if(fs>=floor(${ST('count')}+.5)) continue;
+    vec2 sgo=${go}+sx_rot(${gr})*(vec2(${ST('dx')},${ST('dy')})*fs)*${gs};
+    vec4 L=${fn}(p,t,px,sgo,${gr}+${ST('rotate')}*fs,${gs}*pow(${ST('scale')},fs));
+    L.rgb=sx_hue(L.rgb,${ST('hue')}*fs);
+    float ir=${ST('irid')};
+    if(ir>0.) L.rgb=mix(L.rgb,L.rgb*sx_film(dot(p,vec2(.8,.45))*${ST('iridScale')}*.25+fs*.17+t*${ST('iridSpeed')})*1.9,ir);
+    L*=pow(${ST('fade')},fs);
+    ${blend}
+  }`);
+    }
   });
 
   /* symbols: a symbol is drawn where its lowest layer sits in the stack, all its layers per instance */
@@ -403,10 +454,16 @@ ${members.map(m => `    ${layerCall.get(m.id)!('go', 'gr', 'gs')}`).join('\n')}
 
   /* finish --------------------------------------------------------------------------------- */
   const F = (k: keyof Scene['finish']) => f(`u_fin_${k}`, s => s.finish[k], `finish.${k}`);
+  const TM = f('u_fin_tmm', s => s.finish.tonemapMode ?? 0);
   const finish = `
 vec3 sx_finish(vec3 c,vec2 fc){
   c*=${F('exposure')};
-  vec3 tm=c*(1.+c/4.)/(1.+c);
+  vec3 tm;
+  float m=${TM};
+  if(m<.5) tm=c*(1.+c/4.)/(1.+c);                                        // soft roll-off
+  else if(m<1.5) tm=clamp(c*(2.51*c+.03)/(c*(2.43*c+.59)+.14),0.,1.);    // ACES (Narkowicz)
+  else if(m<2.5){ vec3 e2=exp(-2.*c); tm=(1.-e2)/(1.+e2); }              // tanh
+  else tm=1.-exp(-c);                                                    // exponential
   c=mix(min(c,vec3(1.)),tm,${F('tonemap')});
   c=pow(max(c,0.),vec3(1./(1.+1.2*clamp(${F('linear')},0.,1.))));
   c=(c-.5)*${F('contrast')}+.5;
