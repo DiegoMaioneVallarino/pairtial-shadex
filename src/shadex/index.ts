@@ -12,3 +12,5 @@ export { generate, mutate, newSeed, rng, ARCHETYPES } from './core/generate';
 export type { Archetype } from './core/generate';
 export { detectStore, IdbStore, ClaudeDbStore, MemoryStore } from './editor/library';
 export type { LibraryItem, LibraryStore } from './editor/library';
+/** Open Procedural Engine: typed graph, fields with CPU+GPU backends, geometry, exporters */
+export * as engine from './engine';

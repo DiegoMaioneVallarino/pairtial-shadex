@@ -1,0 +1,13 @@
+Shadex — Open Procedural Engine
+Copyright 2026 The Shadex authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+Earlier releases (editor 0.1) were published under the MIT License; the
+authors relicensed the whole project to Apache 2.0.
+
+Shader techniques adapted from public work, credited in the source next to
+the code they inspired: Inigo Quilez (distance functions, smooth minimum,
+cosine palettes), Shane (lattices, Fractal Flythrough, Abstract Corridor,
+Transparent Cube Field, Random Subdivision), Otavio Good (camera path),
+Kali (kaliset fold), Mikola Lysenko (Surface Nets), Stefan Gustavson
+(permutation polynomial hash), Gabriel Taubin (λ|μ smoothing).

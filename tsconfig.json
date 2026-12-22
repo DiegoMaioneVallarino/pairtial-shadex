@@ -16,9 +16,12 @@
   "jsx": "react-jsx",
   "types": []
  },
+ "exclude": ["src/shadex/engine/cli.ts"],
  "include": [
   "src/shadex/core/*.ts",
+  "src/shadex/engine/**/*.ts",
   "src/shadex/editor/editor.ts",
+  "src/shadex/editor/geometry.ts",
   "src/shadex/index.ts",
   "src/shadex/page/*.ts",
   "src/shadex/css.d.ts"

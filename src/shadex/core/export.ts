@@ -40,7 +40,7 @@ export function toEmbed(s: Scene, opts: { scale?: number } = {}): string {
   const frag = wrapFragment(toShadertoy(s));
   const scale = opts.scale ?? 0.6;
   const safeName = s.name.replace(/[<>&"]/g, '');
-  return `<!-- Shadex · ${safeName} · https://shadex — MIT -->
+  return `<!-- Shadex · ${safeName} · https://shadex — Apache-2.0 -->
 <canvas style="display:block;width:100%;aspect-ratio:${+s.aspect.toFixed(3)};border-radius:${Math.round(s.radius)}px;background:${s.background.base}"></canvas>
 <script>
 (function(){

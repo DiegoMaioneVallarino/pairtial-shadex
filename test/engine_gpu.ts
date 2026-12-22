@@ -1,0 +1,58 @@
+// CPU ↔ GPU parity: the same field expression, emitted to JavaScript and to GLSL, must agree.
+// Also checks the port of the journey geometries against the ORIGINAL sx_geo of the shader.
+import * as en from '../src/shadex/engine';
+import { PRESETS } from '../src/shadex/core/presets';
+import { compile } from '../src/shadex/core/compiler';
+import { viajeGeo, VIAJE_GEO_INDEX, VIAJE_GEOS } from '../src/shadex/engine/ops/fields';
+import { P, toGLSL, toJS } from '../src/shadex/engine/expr';
+
+const R = 64;
+const gl = document.createElement('canvas').getContext('webgl2')!;
+gl.getExtension('EXT_color_buffer_float');
+const fb = gl.createFramebuffer()!, tex = gl.createTexture()!;
+gl.bindTexture(gl.TEXTURE_2D, tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, R, R, 0, gl.RGBA, gl.FLOAT, null);
+gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+gl.viewport(0, 0, R, R);
+const vs = `#version 300 es\nvoid main(){ vec2 v=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); gl_Position=vec4(v,0.,1.); }`;
+function gpuSample(prelude: string, call: string, E: number, z: number): Float32Array | string {
+  const fs = `#version 300 es\nprecision highp float;\nuniform vec3 iResolution; uniform float iTime;\nout vec4 o;\n${prelude}\nvoid main(){ vec2 uv=gl_FragCoord.xy/${R}.; vec3 p=vec3(mix(-${E.toFixed(4)},${E.toFixed(4)},uv.x),mix(-${E.toFixed(4)},${E.toFixed(4)},uv.y),${z.toFixed(4)}); o=vec4(${call},0.,0.,1.); }`;
+  const mk = (t: number, s: string) => { const sh = gl.createShader(t)!; gl.shaderSource(sh, s); gl.compileShader(sh); return sh; };
+  const pr = gl.createProgram()!, f = mk(gl.FRAGMENT_SHADER, fs);
+  if (!gl.getShaderParameter(f, gl.COMPILE_STATUS)) return gl.getShaderInfoLog(f) ?? 'compile error';
+  gl.attachShader(pr, mk(gl.VERTEX_SHADER, vs)); gl.attachShader(pr, f); gl.linkProgram(pr); gl.useProgram(pr);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  const out = new Float32Array(R * R * 4); gl.readPixels(0, 0, R, R, gl.RGBA, gl.FLOAT, out);
+  return out.filter((_, i) => i % 4 === 0);
+}
+function compare(name: string, prelude: string, call: string, cpu: (x: number, y: number, z: number) => number, E: number) {
+  const diffs: number[] = []; let err = '';
+  for (const z of [-0.37 * E, 0.11 * E, 0.63 * E]) {
+    const g = gpuSample(prelude, call, E, z);
+    if (typeof g === 'string') { err = g.slice(0, 300); break; }
+    for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) { const x = -E + 2 * E * (i + 0.5) / R, y = -E + 2 * E * (j + 0.5) / R; diffs.push(Math.abs(cpu(x, y, z) - g[j * R + i])); }
+  }
+  if (err) return { name, err };
+  diffs.sort((a, b) => a - b);
+  return { name, n: diffs.length, median: diffs[diffs.length >> 1], p99: diffs[Math.floor(diffs.length * 0.99)], max: diffs[diffs.length - 1], over: diffs.filter(d => d > 1e-3).length / diffs.length };
+}
+(window as any).runParity = async () => {
+  const res: unknown[] = [];
+  // 1 every field operator inside the templates, plus the noise field
+  for (const [k, t] of Object.entries(en.TEMPLATES)) {
+    const d = t.make(); const src = d.nodes.find(n => n.id === 'superficie')!.inputs!.campo as en.Link;
+    const f = (await new en.Cooker().cook({ ...d, output: src.node })).value as en.FieldValue;
+    const e = f.at(P);
+    res.push(compare(`plantilla ${k}`, toGLSL(e, 'F'), 'F(p)', toJS(e), f.extent));
+  }
+  const noise = (await new en.Cooker().cook(en.graph('r', [{ id: 'r', op: 'campo.ruido', params: { frecuencia: 3, octavas: 4 } }], 'r'))).value as en.FieldValue;
+  res.push(compare('ruido fractal', toGLSL(noise.at(P), 'F'), 'F(p)', toJS(noise.at(P)), 2));
+  // 2 journey geometries vs the original shader code
+  const shader = compile(PRESETS.espejo(), 'export').source;
+  VIAJE_GEOS.forEach((label, k) => {
+    const g = VIAJE_GEO_INDEX[k], o = { size: 0.27, radius: 0.16, planes: 0.8, sfM: 5, sfN: 1.4, repeat: true };
+    const e = viajeGeo(P, g, o);
+    const fn = toJS(e);
+    res.push(compare(`viaje ${label} (contra sx_geo)`, `${shader}\nfloat G(vec3 p){ float tg=0.; return sx_geo(p,${g}.,0.,${o.size},${o.radius},${o.planes},${o.sfM}.,${o.sfN},0.,0.,tg); }`, 'G(p)', fn, 2.3));
+  });
+  return res;
+};

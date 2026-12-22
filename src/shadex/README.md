@@ -1,6 +1,6 @@
 # Shadex 0.1
 
-Editor de shaders basado en formas. Licencia MIT.
+Motor procedural abierto y editor de shaders basado en formas. Licencia Apache 2.0 (ver `LICENSE` y `NOTICE`; las versiones 0.1 se publicaron con MIT).
 
 ## Estructura
 
@@ -418,6 +418,79 @@ La misma semilla da siempre la misma escena (`rng(seed)`), y queda en `scene.met
 `mutate(scene, seed?, amount)` explora alrededor de una escena sin romperla: mueve parámetros dentro de
 sus rangos seguros, gira un poco la paleta, recoloca luces y cambia el tempo; conserva la estructura.
 En el editor: **Generar** (una escena al instante) y **Explorar** (seis propuestas → «Variar esta» → seis más).
+
+## Motor procedural abierto (Fase I)
+
+Shadex ya no produce solo shaders. El motor (`src/shadex/engine`, exportado como `engine`) es un grafo de
+operaciones con tipos que puede producir campos, mallas 3D o escenas de shader. Funciona sin el editor.
+
+- **Tipos** (`types.ts`): `number`, `vec3`, `color`, `field`, `sdf` (un campo de distancia es un campo),
+  `mesh`, `scene` y `layer`.
+  - Las mallas llevan atributos por punto (`P`, `N`, `Cd` y cualquier otro), por primitiva y de objeto.
+- **Expresiones con dos backends** (`expr.ts`): un campo se escribe una sola vez como expresión.
+  - De la misma expresión salen GLSL (vista previa y export) y JavaScript escalarizado (CPU, mallas).
+  - Las subexpresiones repetidas se comparten y se convierten en temporales.
+  - Se comprueba la paridad CPU ↔ GPU leyendo texturas float (`test/engine_gpu.mjs`). Las 9 geometrías del
+    Viaje fractal coinciden con el `sx_geo` original con un error de ~1e-7.
+  - El ruido usa un hash de permutación polinómica que da el mismo valor en float32 y en float64.
+- **Registro de operadores** (`registry.ts`): cada operador declara un contrato:
+  - entradas y salida con tipo;
+  - parámetros con rango;
+  - dominio y backends;
+  - comportamiento temporal;
+  - coste y memoria;
+  - validación (bloquea la cocción) y avisos (no la bloquean).
+
+  Hay 30 operadores en seis familias:
+  - **Campos**: esfera, caja, toro, cilindro, octaedro, giroide, esponja de Menger, ruido fractal y la
+    geometría del Viaje (A/B, transformación, unión suave, pliegue).
+  - **Combinar**: unión, intersección y resta, con suavidad opcional; transformar A → B.
+  - **Dominio**: mover, rotar, escalar, torcer, repetir, espejo y plegar (kaliset).
+  - **Deformar**: desplazar por un campo, cáscara, inflar y ondas.
+  - **Malla**: superficie, suavizar (Taubin), color por atributo y material PBR.
+  - **Escena de shader**.
+- **Grafo** (`graph.ts`): documento JSON versionado (`format: 'shadex-graph'`, `v`), con migración.
+  - La validación detecta operadores desconocidos, enlaces rotos, tipos incompatibles, entradas que faltan y
+    ciclos. El tiempo nunca se expresa como ciclo.
+  - La **cocción incremental** usa una caché por hash de contenido: operador, parámetros, semilla y claves de
+    las entradas. Si cambias la paleta, solo se recocinan color y material. Si cambias la esfera, se recocina
+    lo que depende de ella y nada más.
+  - La cocción se puede cancelar entre nodos y dentro de los pesados.
+  - Con los mismos parámetros, el resultado es el mismo archivo byte a byte.
+- **Campo → malla** (`mesh.ts`): Surface Nets, la variante dual de Marching Cubes.
+  - Da mallas cerradas y orientadas hacia fuera, con normales del gradiente del campo.
+  - La esfera de radio 1 a 64 celdas da un volumen con un error del 0,2 %.
+  - `inspectMesh` informa de bordes abiertos, aristas no-variedad (donde la forma es más fina que una
+    celda), NaN y volumen.
+- **Exportadores** (`exporters.ts`): glTF 2.0 binario (`.glb`, con normales, color de vértice y material
+  metallic-roughness) y OBJ. Hay también un lector GLB para los tests.
+  - Dentro de Claude las descargas no admiten `.glb`, así que el archivo llega dentro de un `.zip` sin
+    compresión.
+- **Escena ↔ grafo** (`ops/scene.ts`): cualquier escena de shader se convierte en grafo (una capa por
+  nodo, y las influencias entre capas como enlaces) y vuelve sin pérdidas. Las 49 plantillas dan el mismo
+  GLSL al cocinar el grafo: preview = export se mantiene.
+- **Sin editor**:
+  - `node dist/shadex-engine.mjs plantillas`
+  - `node dist/shadex-engine.mjs giroide giroide.glb`
+  - `node dist/shadex-engine.mjs grafo.json salida.obj --resolucion 128`
+
+  ```ts
+  import { engine } from 'shadex';
+  const doc = engine.template('celosia');           // o engine.migrateGraph(json)
+  const { value } = await new engine.Cooker().cook(doc);
+  const glb = engine.toGLB(value as engine.Mesh);
+  ```
+
+**Laboratorio de geometría** (botón «Geometría» en el editor):
+- Elige una plantilla, una capa de Viaje fractal de tu escena o un grafo importado. Los parámetros de cada
+  nodo salen de su contrato.
+- Cada cambio recocina solo lo afectado (el contador lo muestra) y cancela la cocción anterior.
+- El visor orbital usa luz de estudio con el material PBR de la malla.
+- Exporta `.glb`, `.obj` o el grafo `.json`.
+- Mientras está abierto, la vista previa del shader deja de dibujar para dejarle la GPU.
+
+Plantillas: **Giroide en esfera**, **Celosía del Viaje**, **Esponja de Menger**, **Columna retorcida**,
+**Escultura de ruido**, **Octaedros plegados** y **Bloque del Flythrough**.
 
 ## Biblioteca
 

@@ -12,6 +12,8 @@ import { generate, mutate, cross, breed, setTaste, newSeed, rng, randomInfluence
 import { emptyTaste, learn, topTraits, traitLabel, fingerprint, novelty, type Taste } from '../core/taste';
 import { applyQuality, sceneCost, COST_BUDGET, TIERS, TIER_LABEL, type Tier } from '../core/quality';
 import { runBench } from './bench';
+import { buildGeometryLab, type GeoLabState } from './geometry';
+import { Cooker } from '../engine';
 import { detectStore, saveFile, type LibraryStore, type LibraryItem } from './library';
 
 type Sel = { kind: 'layer'; id: string } | { kind: 'light'; id: string } | { kind: 'group'; id: string } | { kind: 'background' } | { kind: 'finish' } | { kind: 'field' };
@@ -61,6 +63,7 @@ const ICON = {
   polygon: '<svg viewBox="0 0 24 24"><path d="M12 3l8 9-8 9-8-9z"/></svg>',
   light: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>',
   wand: '<svg viewBox="0 0 24 24"><path d="M4 20 15 9"/><path d="M14 4v3M19 9h-3M17.5 5.5l-2 2M18 14v2M20 15h-4M8 4v2M9 5H7"/></svg>',
+  cube: '<svg viewBox="0 0 24 24"><path d="M12 3.2 20 7.6v8.8L12 20.8 4 16.4V7.6z"/><path d="M4 7.6 12 12l8-4.4M12 12v8.8"/></svg>',
   grid: '<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg>',
   library: '<svg viewBox="0 0 24 24"><path d="M5 4h3v16H5zM10 4h3v16h-3z"/><path d="m15.5 5 3-.8 3.6 15.4-3 .8z"/></svg>',
   save: '<svg viewBox="0 0 24 24"><path d="M6 3h10l4 4v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M8 3v5h7V3M8 21v-6h8v6"/></svg>',
@@ -307,6 +310,7 @@ export class ShadexEditor {
         h('span', { class: 'sx-hsep' }),
         h('button', { class: 'sx-btn', title: 'Escena nueva, aleatoria pero coherente', onclick: () => this.generateNew() }, icon('wand'), h('span', {}, 'Generar')),
         h('button', { class: 'sx-btn', title: 'Explorar: seis propuestas y sus variaciones', onclick: () => this.openExplore() }, icon('grid'), h('span', {}, 'Explorar')),
+        h('button', { class: 'sx-btn', title: 'Laboratorio de geometría: campos → malla 3D → .glb', onclick: () => this.openGeometry() }, icon('cube'), h('span', {}, 'Geometría')),
         h('button', { class: 'sx-btn sx-btn--icon', title: 'Pequeña variación de la capa seleccionada', onclick: () => this.vary() }, icon('spark')),
         h('span', { class: 'sx-hsep' }),
         h('button', { class: 'sx-btn', title: 'Biblioteca de escenas guardadas', onclick: () => this.openLibrary() }, icon('library'), h('span', {}, 'Biblioteca')),
@@ -469,7 +473,7 @@ export class ShadexEditor {
     const dt = this.last ? Math.min(0.1, (now - this.last) / 1000) : 0;
     this.last = now;
     if (this.playing) this.time += dt;
-    if (!this.renderer) return;
+    if (!this.renderer || this.suspended) return;   // a full-screen tool (geometry lab) owns the GPU
     const view = this.view();
     this.renderer.sync(view);
     if (this.renderer.lastError) this.showError(this.renderer.lastError);
@@ -1175,8 +1179,8 @@ export class ShadexEditor {
   }
 
   /* import / export -------------------------------------------------------------------------- */
-  private modal(title: string, body: HTMLElement[], foot: HTMLElement[], wide = false) {
-    const close = () => wrap.remove();
+  private modal(title: string, body: HTMLElement[], foot: HTMLElement[], wide = false, onClose?: () => void) {
+    const close = () => { wrap.remove(); onClose?.(); };
     const wrap = h('div', { class: 'sx-modal', onclick: (e: Event) => { if (e.target === wrap) close(); } },
       h('div', { class: `sx-modal__box${wide ? ' sx-modal__box--wide' : ''}`, role: 'dialog', 'aria-label': title },
         h('div', { class: 'sx-modal__head' }, h('strong', {}, title), h('button', { class: 'sx-iconbtn', title: 'Cerrar', onclick: close }, '✕')),
@@ -1185,6 +1189,20 @@ export class ShadexEditor {
     wrap.addEventListener('keydown', e => { if ((e as KeyboardEvent).key === 'Escape') close(); });
     this.root.append(wrap);
     return close;
+  }
+
+  /* geometry lab (procedural engine) ------------------------------------------------------ */
+  /** the preview stops drawing while a full-screen tool is open */
+  private suspended = false;
+  private geoCooker = new Cooker();
+  private geoState: GeoLabState = { source: '', doc: null };
+  private openGeometry() {
+    this.suspended = true;
+    const lab = buildGeometryLab({ scene: this.scene, toast: m => this.toast(m), cooker: this.geoCooker, state: this.geoState });
+    this.modal('Laboratorio de geometría', [
+      h('p', { class: 'sx-hintline' }, 'El motor procedural: un grafo de campos se convierte en una malla 3D real. Cada cambio recalcula solo lo que depende de él. Las geometrías del Viaje fractal usan la misma fórmula que el shader.'),
+      lab.el], [h('span', { class: 'sx-dim' }, 'Exporta a glTF (.glb) u OBJ para Blender, motores de juego o impresión 3D.')], true, () => { lab.dispose(); this.suspended = false; });
+    lab.el.closest('.sx-modal__box')?.classList.add('sx-modal__box--xl');
   }
 
   /* influence graph ----------------------------------------------------------------------- */
