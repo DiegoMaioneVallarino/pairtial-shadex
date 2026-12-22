@@ -24,11 +24,11 @@ float sxk_dl(vec2 p,vec2 a,vec2 b){ p-=a; b-=a; float h=clamp(dot(p,b)/dot(b,b),
 float sxk_dls(vec2 p,vec2 a,vec2 b){ p-=a; b-=a; float h=clamp(dot(p,b)/dot(b,b),0.,1.); float s=b.x*p.y<b.y*p.x?-1.:1.; return length(p-b*h)*s; }
 float sxk_smax(float a,float b,float k){ float f=max(0.,1.-abs(b-a)/k); return max(a,b)+k*.25*f*f; }
 float sxk_smin(float a,float b,float k){ float f=max(0.,1.-abs(b-a)/k); return min(a,b)-k*.25*f*f; }
+// Shane's BRDF (his Common tab): GGX distribution, Schlick-Smith geometry with the Disney remapping
+float sxk_ggx(float nv,float rough){ float r=.5+.5*rough, k=r*r/2.; return max(nv,.001)/(nv*(1.-k)+k); }
 vec3 sxk_spec(vec3 FS,float nh,float nr,float nl,float rough){
-  float alpha=pow(max(rough,.02),4.), b=nh*nh*(alpha-1.)+1., D=alpha/(3.14159265*b*b);
-  float k=(rough+1.)*(rough+1.)/8.;
-  float G=nl/(nl*(1.-k)+k)*nr/(nr*(1.-k)+k);
-  return FS*D*G/(4.*max(nr*nl,.001))*nl;
+  float alpha=pow(rough,4.), b=nh*nh*(alpha-1.)+1., D=alpha/(3.14159265*b*b);
+  return FS*D*sxk_ggx(nl,rough)*sxk_ggx(nr,rough)/(4.*max(nr,.001))*3.14159265;
 }
 vec3 sxk_diff(vec3 FS,float nl,float type){ return (1.-FS)*(1.-type)*nl; }
 float sxk_vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(sxk_h21(i),sxk_h21(i+vec2(1.,0.)),f.x),mix(sxk_h21(i+vec2(0.,1.)),sxk_h21(i+1.),f.x),f.y); }

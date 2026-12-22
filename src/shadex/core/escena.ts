@@ -27,6 +27,7 @@ import { getOp } from '../engine/registry';
 import type { ParamDef } from './primitives';
 import { ESCENA_HELPERS2 } from './escenaHelpers2';
 import { ESCENA_HELPERS3 } from './escenaHelpers3';
+import { ESCENA_HELPERS4 } from './escenaHelpers4';
 
 export interface EscenaProgram {
   /** the geometry: a field program (3D solid, or a 2D band for the sheet tracer) */
@@ -43,10 +44,10 @@ export const ESCENA_MODES = ['camara', 'trazado', 'coords', 'patron', 'colorPor'
 
 export const ESCENA_PARAMS: ParamDef[] = [
   p('camara', 'Cámara', 0, 2, 1, 1, { int: true, options: ['Órbita', 'Vuelo por un camino', 'Fija'], group: 'Módulos' }),
-  p('trazado', 'Trazado', 0, 9, 0, 1, { int: true, options: ['Sólido', 'Translúcido (luz acumulada)', 'Denso (acumula la trampa)', 'Lámina 2D en el espacio', 'Pantalla 2D (solo el patrón)', 'Vidrio con espejos interiores', 'Nido de estrellas (volumen kaliset)', 'Brillo fractal (suma 1/d)', 'Relieve extruido (filigrana sobre un suelo)', 'Esmalte (esfera de red y muro giroide)'], group: 'Módulos' }),
+  p('trazado', 'Trazado', 0, 11, 0, 1, { int: true, options: ['Sólido', 'Translúcido (luz acumulada)', 'Denso (acumula la trampa)', 'Lámina 2D en el espacio', 'Pantalla 2D (solo el patrón)', 'Vidrio con espejos interiores', 'Nido de estrellas (volumen kaliset)', 'Brillo fractal (suma 1/d)', 'Relieve extruido (filigrana sobre un suelo)', 'Esmalte (esfera de red y muro giroide)', 'Túnel poligonal con paneles de luz', 'Túnel de lava con cable en espiral'], group: 'Módulos' }),
   p('acabado', 'Acabado del sólido', 0, 4, 0, 1, { int: true, options: ['Estudio (relieve y paneles)', 'Clásico (llave, cielo, contraluz)', 'Vidrio caliente', 'Oclusión por pasos', 'Conteo de pasos'], group: 'Módulos' }),
   p('coords', 'Coordenadas de superficie', 0, 2, 1, 1, { int: true, options: ['Espacio', 'Tubo (ángulo y profundidad)', 'Curva (a lo largo y a través)'], group: 'Módulos' }),
-  p('patron', 'Patrón', 0, 17, 1, 1, { int: true, options: ['Liso', 'Azulejos (Voronoi)', 'Ruido', 'Subdivisión', 'Bandas', 'Cáusticas (agua)', 'Cubos isométricos (esferas y píxeles)', 'Cráteres con llamas', 'Aceite (octavas que giran)', 'Remolino de filamentos', 'Orbes que nacen y mueren', 'Kaliset 4D (capas con zoom)', 'Campo de Kali', 'Mandelbox 4D (color en capas)', 'Niebla con dos focos', 'Anillo de luz', 'Pentágonos de El Cairo', 'Bloques en rejilla triangular'], group: 'Módulos' }),
+  p('patron', 'Patrón', 0, 18, 1, 1, { int: true, options: ['Liso', 'Azulejos (Voronoi)', 'Ruido', 'Subdivisión', 'Bandas', 'Cáusticas (agua)', 'Cubos isométricos (esferas y píxeles)', 'Cráteres con llamas', 'Aceite (octavas que giran)', 'Remolino de filamentos', 'Orbes que nacen y mueren', 'Kaliset 4D (capas con zoom)', 'Campo de Kali', 'Mandelbox 4D (color en capas)', 'Niebla con dos focos', 'Anillo de luz', 'Pentágonos de El Cairo', 'Bloques en rejilla triangular', 'Disco hiperbólico (Cayley)'], group: 'Módulos' }),
   p('estrellaModo', 'Estrella encima', 0, 2, 0, 1, { int: true, options: ['Sin estrella', 'Sumada', 'Multiplicando'], group: 'Módulos' }),
   p('colorPor', 'Color por', 0, 7, 0, 1, { int: true, options: ['Patrón', 'Trampa de órbita', 'Profundidad', 'Normal', 'Espectro exp·sin', 'Intensidad del patrón', 'Posición', 'Caras y aristas del operador'], group: 'Módulos' }),
   p('entorno', 'Entorno', 0, 4, 0, 1, { int: true, options: ['Paneles de luz', 'Cielo con franjas', 'Oscuro', 'Caja de luz con sol', 'Textura de ruido'], group: 'Módulos' }),
@@ -353,6 +354,59 @@ export const ESCENA_PARAMS: ParamDef[] = [
   p('esmPaleta', 'Esmalte de la paleta', 0, 1, 0, 0.01, { group: 'Esmalte' }),
   p('esmSSS', 'Dispersión interna', 0, 4, 1, 0.01, { group: 'Esmalte' }),
   p('esmTex', 'Escala de la textura', 0.05, 2, 0.3333, 0.001, { group: 'Esmalte' }),
+  // hyperbolic disc
+  p('cayAncho', 'Ancho de la baldosa', 0.2, 4, 1.1547, 0.001, { group: 'Disco hiperbólico' }),
+  p('cayAlto', 'Alto de la fila', 0.1, 2, 0.57735, 0.001, { group: 'Disco hiperbólico' }),
+  p('cayRedondeo', 'Redondeo (× ancho)', 0, 0.5, 0.1, 0.001, { group: 'Disco hiperbólico' }),
+  p('cayAgujero', 'Agujero central', 0, 0.3, 0.05, 0.001, { group: 'Disco hiperbólico' }),
+  p('cayEspejo', 'Espejo en el eje vertical', 0, 1, 1, 1, { int: true, group: 'Disco hiperbólico' }),
+  p('caySemiplano', 'Modelo del semiplano', 0, 1, 0, 1, { int: true, group: 'Disco hiperbólico' }),
+  p('cayZoom', 'Periodo del zoom (0 sin zoom)', 0, 4, 0, 0.001, { group: 'Disco hiperbólico' }),
+  p('cayVel', 'Velocidad de las filas', -4, 4, 1, 0.01, { group: 'Disco hiperbólico' }),
+  p('cayBorde', 'Grosor de la junta', 0.001, 0.05, 0.01, 0.0005, { group: 'Disco hiperbólico' }),
+  p('cayDisco', 'Escala del disco', 0.5, 3, 1.1, 0.001, { group: 'Disco hiperbólico' }),
+  p('cayColor', 'Color de las filas', 0, 3, 1, 1, { int: true, options: ['Rojo', 'Azul', 'Verde', 'Gris'], group: 'Disco hiperbólico' }),
+  p('cayInterior', 'Color solo dentro del disco', 0, 1, 1, 1, { int: true, group: 'Disco hiperbólico' }),
+  p('cayVineta', 'Viñeta rectangular', 0, 1, 0.4, 0.01, { group: 'Disco hiperbólico' }),
+  // polygon tunnel
+  p('tpLados', 'Lados del polígono', 3, 8, 3, 1, { int: true, group: 'Túnel poligonal' }),
+  p('tpRadio', 'Radio', 1.5, 6, 3, 0.01, { group: 'Túnel poligonal' }),
+  p('tpSegmento', 'Largo del segmento', 0.5, 6, 2, 0.01, { group: 'Túnel poligonal' }),
+  p('tpTorsion', 'Giro por segmento', -1.6, 1.6, 0.5236, 0.001, { group: 'Túnel poligonal' }),
+  p('tpVentana', 'Celda de los paneles', 0.2, 2, 0.6667, 0.001, { group: 'Túnel poligonal' }),
+  p('tpVentanaTam', 'Tamaño de la ventana', 0.05, 0.6, 0.25, 0.001, { group: 'Túnel poligonal' }),
+  p('tpSubdiv', 'Paneles subdivididos', 0, 1, 0.5, 0.01, { group: 'Túnel poligonal' }),
+  p('tpApagadas', 'Luces apagadas', 0, 1, 0.35, 0.01, { group: 'Túnel poligonal' }),
+  p('tpTubos', 'Tubos', 1, 16, 6, 1, { int: true, group: 'Túnel poligonal' }),
+  p('tpTuboR', 'Grosor de los tubos', 0.01, 0.3, 0.075, 0.001, { group: 'Túnel poligonal' }),
+  p('tpTuboAnillo', 'Distancia de los tubos', 0.5, 4, 1.85, 0.01, { group: 'Túnel poligonal' }),
+  p('tpMarco', 'Marco', 0.01, 0.3, 0.05, 0.001, { group: 'Túnel poligonal' }),
+  p('tpCurva', 'Curvas del camino', 0, 3, 0, 0.01, { group: 'Túnel poligonal' }),
+  p('tpVel', 'Velocidad', -10, 10, 4, 0.01, { group: 'Túnel poligonal' }),
+  p('tpFOV', 'Campo de visión', 0.3, 2.5, 1.0472, 0.001, { group: 'Túnel poligonal' }),
+  p('tpInclina', 'Inclinación de la mirada', -1.6, 1.6, 1, 0.001, { group: 'Túnel poligonal' }),
+  p('tpGiro', 'Giro de la mirada', -2, 2, 0.5, 0.001, { group: 'Túnel poligonal' }),
+  p('tpBrillo', 'Brillo de los paneles', 0, 4, 1, 0.01, { group: 'Túnel poligonal' }),
+  p('tpPaleta', 'Color de la paleta', 0, 1, 0, 0.01, { group: 'Túnel poligonal' }),
+  p('tpPasos', 'Pasos del rayo', 40, 180, 180, 1, { int: true, group: 'Túnel poligonal' }),
+  // lava tunnel
+  p('lavSuperficie', 'Superficie', 0, 3, 1, 1, { int: true, options: ['Celular', 'Giroide', 'Dos giroides', 'Giroide inverso'], group: 'Túnel de lava' }),
+  p('lavForma', 'Sección del túnel', 0, 4, 0, 1, { int: true, options: ['Redonda', 'Cuadrada', 'Octogonal', 'Hexagonal', 'Rombo'], group: 'Túnel de lava' }),
+  p('lavRadio', 'Radio del túnel', 0.3, 3, 1, 0.01, { group: 'Túnel de lava' }),
+  p('lavCrater1', 'Cráteres grandes', 0, 1, 1, 0.01, { group: 'Túnel de lava' }),
+  p('lavCrater2', 'Cráteres pequeños', 0, 1, 1, 0.01, { group: 'Túnel de lava' }),
+  p('lavEspiral', 'Vueltas del cable', -2, 2, 0.5, 0.001, { group: 'Túnel de lava' }),
+  p('lavEspiralR', 'Radio de la espiral', 0, 2, 0.95, 0.001, { group: 'Túnel de lava' }),
+  p('lavLuces', 'Separación de las luces', 0.1, 2, 0.5, 0.001, { group: 'Túnel de lava' }),
+  p('lavCable', 'Grosor del cable', 0.005, 0.15, 0.025, 0.001, { group: 'Túnel de lava' }),
+  p('lavBrillo', 'Caída del brillo del cable', 2, 200, 32, 0.1, { group: 'Túnel de lava' }),
+  p('lavBrilloInt', 'Caída del brillo interior', 8, 600, 128, 0.1, { group: 'Túnel de lava' }),
+  p('lavPulso', 'Ritmo del pulso', -12, 12, 4, 0.01, { group: 'Túnel de lava' }),
+  p('lavCurva', 'Curvas del camino', 0, 3, 1, 0.01, { group: 'Túnel de lava' }),
+  p('lavVel', 'Velocidad', -10, 10, 4, 0.01, { group: 'Túnel de lava' }),
+  p('lavFOV', 'Campo de visión', 0.3, 2.5, 1.0472, 0.001, { group: 'Túnel de lava' }),
+  p('lavPaleta', 'Color de la paleta', 0, 1, 0, 0.01, { group: 'Túnel de lava' }),
+  p('lavPasos', 'Pasos del rayo', 32, 128, 128, 1, { int: true, group: 'Túnel de lava' }),
   // surface
   p('escala', 'Escala del patrón', 0.05, 20, 1.5, 0.01, { group: 'Superficie' }),
   p('sectores', 'Caleidoscopio (sectores)', 0, 24, 8, 1, { int: true, group: 'Superficie' }),
@@ -425,6 +479,9 @@ export function escenaGroupUsed(group: string | undefined, modes: Record<string,
     case 'Bloques': return pat === 17;
     case 'Relieve extruido': return tr === 8;
     case 'Esmalte': return tr === 9;
+    case 'Disco hiperbólico': return pat === 18;
+    case 'Túnel poligonal': return tr === 10;
+    case 'Túnel de lava': return tr === 11;
     case 'Pantalla': return tr === 4 || tr === 6;
     case 'Vidrio': return tr === 5 || m('acabado') === 2;
     case 'Nido de estrellas': return tr === 6;
@@ -433,9 +490,9 @@ export function escenaGroupUsed(group: string | undefined, modes: Record<string,
     case 'Estrella': return m('estrellaModo') > 0;
     // the screen tracers ignore the 3D camera (unless the tube coordinates read its speed), the volume
     // and the glow ignore lights and fog
-    case 'Cámara': return (tr !== 4 || m('coords') === 1) && tr !== 8 && tr !== 9;
-    case 'Trazado': return tr !== 4 && tr !== 6 && tr !== 8 && tr !== 9;
-    case 'Luz': case 'Atmósfera': return tr !== 4 && tr !== 6 && tr !== 7 && tr !== 8 && tr !== 9;
+    case 'Cámara': return (tr !== 4 || m('coords') === 1) && tr < 8;
+    case 'Trazado': return tr !== 4 && tr !== 6 && tr < 8;
+    case 'Luz': case 'Atmósfera': return tr !== 4 && tr !== 6 && tr < 7;
     default: return true;
   }
 }
@@ -446,10 +503,11 @@ export function escenaLibraries(modes: Record<string, number>): string[] {
   const m = (k: string) => Math.round(modes[k] ?? ESCENA_PARAMS.find(d => d.key === k)?.default ?? 0);
   const tr = m('trazado'), pat = m('patron'), libs: string[] = [];
   if ((pat >= 7 && pat <= 15) || tr === 6 || tr === 7 || m('estrellaModo') > 0) libs.push('h2');
-  if (pat === 16 || pat === 17 || tr === 8 || tr === 9) libs.push('h3');
+  if (pat >= 16 || tr >= 8) libs.push('h3');
+  if (pat === 18 || tr === 10 || tr === 11) libs.push('h4');
   return libs;
 }
-export const ESCENA_LIBRARY: Record<string, string> = { h2: ESCENA_HELPERS2, h3: ESCENA_HELPERS3 };
+export const ESCENA_LIBRARY: Record<string, string> = { h2: ESCENA_HELPERS2, h3: ESCENA_HELPERS3, h4: ESCENA_HELPERS4 };
 
 /* GLSL helpers shared by every scene ------------------------------------------------------------ */
 export const ESCENA_HELPERS = /* glsl */ `
@@ -822,6 +880,7 @@ function generate(name: string, prog: EscenaProgram, M: Record<string, number>):
     14: own(`ownCol=sxe_focus(sc,${tP},vec4(P_fcOct,P_fcZoom,P_fcGiro,P_fcBajo),vec4(P_fcVel,P_fcAncho,P_fcFoco1,P_fcFoco2),pa,pb,pc,P_tintePatron);`),
     16: own(`ownCol=pow(max(sxk_cairoCol(sc+vec2(.7071)*t*P_caiVel/16.,u,${tP},px*.8*P_escala,vec4(P_caiEscala,P_caiSesgo,P_caiPivote,P_caiRuedas),vec4(P_caiRueda,P_caiPeriodo,P_caiSuave,0.),vec4(P_caiRelieve,P_caiLuz,P_caiLineas,P_caiAmbiente),vec4(P_caiTonos,P_caiTono,0.,0.),pa,pb,pc,P_tintePatron),0.),vec3(1./2.2));`),
     17: own(`ownCol=sxk_blocks(sc+vec2(.8660254,.5)*t*P_bloVel*P_bloEscala/3.,${tP},px*.8*P_escala,vec4(P_bloEscala,P_bloGiro,P_bloMenor,P_bloMayor),vec4(P_bloColor,P_bloLapiz,P_bloAristas,P_bloSombra),vec4(P_bloLatido,0.,0.,0.),pa,pb,pc,P_tintePatron);`),
+    18: own(`ownCol=pow(max(sxl_cayCol(sc,${tP},vec4(P_cayAncho,P_cayAlto,P_cayRedondeo,P_cayAgujero),vec4(P_cayEspejo,P_caySemiplano,P_cayZoom,P_cayVel),vec4(P_cayBorde,P_cayDisco,P_cayColor,P_cayInterior),vec4(P_cayVineta,0.,0.,0.),pa,pb,pc,P_tintePatron),0.),vec3(1./2.2));`),
     15: own(`ownCol=sxe_ringLight(sc,${tP},vec4(P_anRadio,P_anVar,P_anRuido,P_anRuidoVel),vec4(P_anVaiven,P_anLuz,P_anPuntoVel,P_anColorGiro),pa,pb,pc,P_tintePatron);`),
   };
   const pattern = newPatterns[patron] ? newPatterns[patron] : patron === 1 ? fbm + voronoi + ripples : patron === 2 ? fbm + ripples : patron === 3 ? subdiv : patron === 4 ? bands : patron === 5 ? caustics + ripples : patron === 6 ? iso : ripples;
@@ -1307,6 +1366,135 @@ function generate(name: string, prog: EscenaProgram, M: Record<string, number>):
   col=mix(col,vec3(0.),smoothstep(.2,.9,T/20.));
   sx_D=min(sx_D,T);
   h.n=col; h.cov=1.;`;
+  else if (trazado === 10) trace = `
+  // polygon tunnel (after Shane): spiralling polygon segments with sunken panel lights that glow
+  vec4 TA=vec4(P_tpLados,P_tpRadio,P_tpSegmento,P_tpTorsion), TB=vec4(P_tpVentana,P_tpVentanaTam,P_tpSubdiv,P_tpApagadas), TC=vec4(P_tpTubos,P_tpTuboR,P_tpTuboAnillo,P_tpMarco), TP=vec4(4.,1.5,1.7,1.5)*P_tpCurva;
+  vec4 vD; vec3 lC; float pd, cdz, gRdz, gDirz;
+#define SXT(P) sxl_polyMap(P,TA,TB,TC,TP,gRdz,gDirz,vD,lC,pd,cdz,pa,pb,pc,P_tpPaleta)
+  float tz=t*P_tpVel;
+  vec3 lookAt=vec3(0.,0.,tz), camPos=lookAt+vec3(0.,0.,-.2), lightPos=camPos+vec3(0.,0.,5.);
+  lookAt.xy+=sxl_path(lookAt.z,TP); camPos.xy+=sxl_path(camPos.z,TP); lightPos.xy+=sxl_path(lightPos.z,TP);
+  vec3 fw=normalize(lookAt-camPos), rt=normalize(vec3(fw.z,0.,-fw.x)), up=cross(fw,rt);
+  vec2 sp2=u*3.14159265*.7/P_tpFOV; float kk=1./(1.+dot(sp2,sp2)/3.);
+  vec3 rd2=mat3(rt,up,fw)*vec3(sp2*kk,2.*kk-1.);
+  rd2.xy=sxk_rot(-sxl_path(lookAt.z,TP).x/16.)*rd2.xy;
+  rd2.xz*=sxk_rot(P_tpInclina); rd2.xy*=sxk_rot(t*P_tpGiro);
+  gRdz=rd2.z; gDirz=step(0.,rd2.z)-.5;
+  vec3 glow=vec3(0.);
+  float T=sxl_h3S(fract(camPos*89.567)*7.+rd2)*.5, dd=1.;
+  for(int i=0;i<180;i++){
+    if(float(i)>=P_tpPasos) break;
+    dd=SXT(camPos+rd2*T);
+    if(pd<vD.x) glow+=lC/(.01+pd*pd*8.);
+    if(abs(dd)<.001||T>50.) break;
+    T+=min(dd*.8,cdz);
+  }
+  T=min(T,50.);
+  vec4 sv=vD;
+  float gid=sv.x<sv.y&&sv.x<sv.z&&sv.x<sv.w?0.:sv.y<sv.z&&sv.y<sv.w?1.:sv.z<sv.w?2.:3.;
+  vec3 sky=mix(vec3(.5,.7,1.)*2.,pc*2.,P_tpPaleta);
+  vec3 col=sky;
+  if(T<50.){
+    vec3 sp=camPos+T*rd2;
+    vec2 ek=vec2(.001,0.);
+    vec3 sn=normalize(vec3(SXT(sp+ek.xyy)-SXT(sp-ek.xyy),SXT(sp+ek.yxy)-SXT(sp-ek.yxy),SXT(sp+ek.yyx)-SXT(sp-ek.yyx)));
+    vec3 ld=lightPos-sp; float lDist=max(length(ld),1e-5); ld/=lDist;
+    float atten=1./(1.+lDist*lDist*.05);
+    float sca=2., occ=0.;
+    for(int i=0;i<5;i++){ float hr=float(i+1)*.03; occ+=(hr-SXT(sp+sn*hr))*sca; sca*=.75; }
+    float ao=clamp(1.-occ,0.,1.);
+    float sh=1.;
+    { vec3 r0=sp+sn*.0015; r0+=ld*sxl_h3S(r0+sn*57.13)*.01; gDirz=step(0.,ld.z)-.5; gRdz=ld.z; float st=0.;
+      for(int i=0;i<64;i++){ float d=SXT(r0+ld*st); sh=min(sh,8.*d/max(st,1e-4)); if(d<0.||st>lDist) break; st+=clamp(min(d,cdz),.01,.15); }
+      sh=max(sh,0.); }
+    vec3 e3=vec3(5./450.,0.,0.); float cv=-SXT(sp)*6., sg=1.;
+    for(int i=0;i<6;i++){ cv+=SXT(sp+sg*e3); sg=-sg; if(i%2==1) e3=e3.zxy; }
+    float crv=clamp(cv/e3.x/e3.x/16.,-1.,1.)*.5+.5;
+    vec3 tx=sxk_tex3(sp/6.,sn); float gr=dot(tx,vec3(.299,.587,.114));
+    vec3 tc=vec3(sxl_hS(vec2(1.1))*.1+.1);
+    if(gid>2.5) tc+=glow*.02*P_tpBrillo;
+    tc*=tx;
+    float amb=length(sin(sn*2.)*.5+.5)/1.7320508*smoothstep(-1.,1.,sn.y);
+    float fresRef=gid>.5?.7:.5, type=.2, rough=min(gr*2.,1.);
+    vec3 hv=normalize(ld-rd2);
+    float nl=clamp(dot(sn,ld),0.,1.), nr=clamp(dot(sn,-rd2),0.,1.), nh=clamp(dot(sn,hv),0.,1.), vh=clamp(dot(-rd2,hv),0.,1.);
+    vec3 f0=mix(vec3(.16*fresRef*fresRef),tc,type);
+    vec3 FS=f0+(1.-f0)*pow(1.-vh,5.);
+    vec3 spec=sxk_spec(FS,nh,nr,nl,rough), dif=sxk_diff(FS,nl,type);
+    tc+=tc*sky*max(dot(-normalize(vec3(ld.x,0.,ld.z)),sn),0.)*2.;
+    tc+=tc*sky*(sn.y*.35+.65)*.5;
+    col=tc*(dif*sh+amb*(sh*.5+.5)+vec3(4.)*spec*sh);
+    vec3 rTx=sxk_env(reflect(rd2,sn)); rTx*=rTx;
+    col=col+col*pow(max(dot(normalize(ld-rd2),sn),0.),8.)*rTx*(gid<.5?4.:32.);
+    col*=crv+.5;
+    col*=atten*ao;
+  }
+#undef SXT
+  col+=(col+.002)*glow*.5*P_tpBrillo;
+  col=mix(col,sky,smoothstep(.2,1.,T/50.));
+  sx_D=min(sx_D,T);
+  h.n=col; h.cov=1.;`;
+  else if (trazado === 11) trace = `
+  // lava tunnel (after Shane): a rocky tunnel along a curving path with a spiral cable of glowing lights
+  vec4 LL=vec4(P_lavSuperficie,P_lavRadio,P_lavCrater1,P_lavCrater2), LM=vec4(P_lavEspiral,P_lavEspiralR,P_lavLuces,P_lavCable), LN=vec4(P_lavForma,P_lavBrillo,P_lavBrilloInt,P_lavPulso), LP=vec4(4.,1.5,1.7,1.5)*P_lavCurva;
+  vec3 ga, ga2; float gid, gid2;
+#define SXV(P) sxl_lavaMap(P,t,LL,LM,LN,LP,ga2,gid2)
+  float tz=t*P_lavVel;
+  vec3 lookAt=vec3(0.,0.,tz), camPos=lookAt+vec3(0.,0.,-.2), lightPos=camPos+vec3(0.,.25,5.);
+  lookAt.xy+=sxl_path(lookAt.z,LP); camPos.xy+=sxl_path(camPos.z,LP); lightPos.xy+=sxl_path(lightPos.z,LP);
+  vec3 fw=normalize(lookAt-camPos), rt=normalize(vec3(fw.z,0.,-fw.x)), up=cross(fw,rt);
+  vec3 rd2=normalize(u.x*rt+u.y*up+fw/P_lavFOV);
+  rd2.xy=sxk_rot(-sxl_path(lookAt.z,LP).x/16.)*rd2.xy;
+  vec3 glow=vec3(0.);
+  float T=sxl_h3S(fract(camPos*88.567)*7.+rd2)*.25, dd=1.;
+  for(int i=0;i<128;i++){
+    if(float(i)>=P_lavPasos) break;
+    dd=sxl_lavaMap(camPos+rd2*T,t,LL,LM,LN,LP,ga,gid);
+    glow+=ga;
+    if(abs(dd)<.001||T>50.) break;
+    T+=min(dd*.9,.2);
+  }
+  T=min(T,50.);
+  vec3 sky=vec3(1.,.8,.55);
+  vec3 gP=camPos+rd2*T; vec2 pth=gP.xy-sxl_path(gP.z,LP);
+  glow=mix(glow.xzy,glow,.5+clamp(pth.y/.2,0.,1.)*.5);
+  sky=mix(sky.xzy,sky,.5+clamp(pth.y/2.,0.,1.)*.5);
+  glow=mix(glow,vec3(dot(glow,vec3(.5,.3,.2)))*pc*1.6,P_lavPaleta);
+  sky=mix(sky,mix(pb,pc,.5)*1.2,P_lavPaleta);
+  vec3 col=sky;
+  if(T<50.){
+    vec3 sp=camPos+T*rd2;
+    vec2 ek=vec2(.001,0.);
+    vec3 sn=normalize(vec3(SXV(sp+ek.xyy)-SXV(sp-ek.xyy),SXV(sp+ek.yxy)-SXV(sp-ek.yxy),SXV(sp+ek.yyx)-SXV(sp-ek.yyx)));
+    float sca=2., occ=0.;
+    for(int i=0;i<5;i++){ float hr=float(i+1)*.03; occ+=(hr-SXV(sp+sn*hr))*sca; sca*=.75; }
+    float ao=clamp(1.-occ,0.,1.);
+    float sh=1.;
+    { vec3 r0=sp+sn*.002, rr=lightPos-r0; float end=max(length(rr),1e-5), st=0.; rr/=end;
+      for(int i=0;i<32;i++){ float d=SXV(r0+rr*st); sh=min(sh,4.*d/max(st,1e-4)); if(d<0.||st>end) break; st+=clamp(d,.01,.5); }
+      sh=max(sh,0.); }
+    float spr=4./450., c0=SXV(sp);
+    float crv=smoothstep(-.05,.05,(SXV(sp+vec3(spr,0.,0.))+SXV(sp-vec3(spr,0.,0.))+SXV(sp+vec3(0.,spr,0.))+SXV(sp-vec3(0.,spr,0.))+SXV(sp+vec3(0.,0.,spr))+SXV(sp-vec3(0.,0.,spr))-c0*6.)/spr/2.);
+    vec3 ld=lightPos-sp; float dl=max(length(ld),.001); ld/=dl;
+    float atten=1./(1.+dl*.25);
+    float diff=max(dot(sn,ld),0.), spec=pow(max(dot((ld-rd2)/2.,sn),0.),8.);
+    vec3 tc=mix(vec3(.5,.4,.3),vec3(0.,.1,.2),sxl_n3(sp*32.)*.66+sxl_n3(sp*64.)*.34);
+    tc*=mix(vec3(.16,.1,0.),vec3(.8,.9,.96),1.-sxl_cell(sp*4.5)*.75);
+    tc*=mix(vec3(.9,.95,1.),vec3(.1,0.,0.),.75-smoothstep(-.1,.5,sxl_cell(sp*.5))*.75);
+    tc=mix(tc,dot(tc,vec3(.3,.5,.2))*pa*2.,P_lavPaleta*.7);
+    if(gid>1.5){ tc=mix(tc,vec3(.03),.5); tc+=tc*glow*.1; }
+    if(gid>.5&&gid<1.5) tc+=tc*glow*.1;
+    tc+=tc*sky*max(dot(-ld,sn),0.)*8.;
+    tc+=tc*sky*(sn.y*.5+.5);
+    col=tc*(diff*sh+.5+vec3(.2)*spec*sh);
+    col*=crv+.5;
+    col*=atten*ao;
+  }
+#undef SXV
+  col+=col*glow;
+  col=mix(sky,col,1./(T*T/2500.*5.+1.));
+  sx_D=min(sx_D,T);
+  h.n=sqrt(max(col,0.)); h.cov=1.;`;
   else trace = `
   vec3 col=vec3(0.); float alpha=0.;
   if(tF<1e8){ col=floorCol; alpha=1.; }

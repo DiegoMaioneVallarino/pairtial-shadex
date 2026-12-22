@@ -851,6 +851,27 @@ Plantillas: Filigrana de oro en relieve, Pentágonos de El Cairo, Bloques a láp
   - familias «relieve» (a veces con post-proceso) y «esmalte»;
   - la pantalla sortea también pentágonos y bloques.
 
+**Séptima tanda: disco hiperbólico, túnel poligonal y túnel de lava** (otros tres de Shane, con su Common y su pase de profundidad de campo). Esta vez llegó la pestaña Common real. Su BRDF (GGX con la remapeada de Disney) sustituye al reconstruido, también en la filigrana y el esmalte. Plantillas: Disco hiperbólico, Túnel poligonal, Túnel de lava en espiral.
+
+- **Patrón «Disco hiperbólico (Cayley)»**: filas de baldosas redondeadas en el disco de Cayley, con filas logarítmicas que se estrechan hacia el borde y se deslizan cada una a su velocidad. Se ajustan:
+  - ancho y alto de la baldosa, redondeo, agujero;
+  - espejo en el eje vertical, modelo del semiplano, zoom periódico (el original dividía por log(1) = 0: aquí 0 es «sin zoom»), velocidad de las filas;
+  - junta, escala del disco, cuatro esquemas de color (solo dentro o en todo el plano), viñeta rectangular.
+- **Trazado «Túnel poligonal»**: segmentos poligonales que giran a lo largo del túnel, con paneles de luz hundidos que brillan, marcos y tubos, y una lente casi esférica. Se ajustan:
+  - geometría: lados, radio, largo y giro por segmento;
+  - paneles: celda, tamaño, subdivisión, luces apagadas;
+  - tubos: número, grosor, distancia; y el marco;
+  - camino y mirada: curvas, velocidad, campo de visión, inclinación y giro;
+  - brillo, paleta y pasos del rayo.
+- **Trazado «Túnel de lava»**: un túnel de roca que sigue un camino curvo, con un cable en espiral de luces y una capa interior que brilla.
+  - Superficie: celular, giroide, dos giroides o giroide inverso.
+  - Sección: redonda, cuadrada, octogonal, hexagonal o rombo.
+  - Se ajustan el radio, los cráteres grandes y pequeños, las vueltas y el radio de la espiral, la separación de las luces y el grosor del cable.
+  - También la caída de los dos brillos, el ritmo del pulso, las curvas, la velocidad, el campo de visión, la paleta y los pasos del rayo.
+- **Brillo (glow) dentro del recorrido del rayo**: lo suma solo el recorrido principal, como en el original. El túnel poligonal limita cada paso a la distancia hasta el segmento siguiente.
+- **Calidad**: los pasos del rayo bajan en media y baja.
+- **Varita**: familias «túnel poligonal» (a veces con profundidad de campo o resplandor) y «lava»; la pantalla sortea también el disco.
+
 **Canales laterales** (`engine/aux.ts`): un operador marca la distancia que devuelve con datos extra (trampa de
 órbita, coordenadas de curva). Quien compila los encuentra bajo cualquier envoltura: escalas, uniones,
 complementos.

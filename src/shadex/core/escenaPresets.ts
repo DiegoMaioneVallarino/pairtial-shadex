@@ -153,6 +153,16 @@ export const ESCENA_PRESETS: Record<string, () => Scene> = {
   esmalte: () => scene('Esfera de esmalte y giroide', '#000000', layer('Esfera de esmalte y giroide', 'causticas', ['#400818', '#ff4080', '#ffd040'], {
     camara: 2, trazado: 9, coords: 0, patron: 0,
   }), { linear: 1, tonemap: 1, tonemapMode: 2, exposure: 1.1, grain: 0, vignette: 0 }),
+
+  disco: () => scene('Disco hiperbólico', '#000000', screenLayer('Disco hiperbólico', ['#101828', '#3070e0', '#a0d0ff'], { patron: 18, escala: 2 }), { linear: 0, grain: 0, vignette: 0 }),
+
+  tunelpoligono: () => scene('Túnel poligonal', '#000000', layer('Túnel poligonal', 'causticas', ['#101820', '#40a0ff', '#ffe0a0'], {
+    camara: 2, trazado: 10, coords: 0, patron: 0,
+  }), { linear: 1, tonemap: 0, grain: 0, vignette: 0.15, dof: 1, focus: 3, focusRange: 1, dofEdges: 0.5 }),
+
+  tunellava: () => scene('Túnel de lava en espiral', '#000000', layer('Túnel de lava en espiral', 'causticas', ['#200808', '#ff6020', '#ffd090'], {
+    camara: 2, trazado: 11, coords: 0, patron: 0,
+  }), { linear: 0, tonemap: 0, grain: 0, vignette: 0.45 }),
 };
 Object.assign(PRESETS, ESCENA_PRESETS);
 Object.assign(PRESET_LABELS, {
@@ -177,4 +187,7 @@ Object.assign(PRESET_LABELS, {
   pentagonos: 'Escena · Pentágonos de El Cairo (ruedas que giran, relieve)',
   bloques: 'Escena · Bloques a lápiz (rejilla triangular)',
   esmalte: 'Escena · Esfera de esmalte y giroide (red, dispersión interna)',
+  disco: 'Escena · Disco hiperbólico (filas de Cayley que se deslizan)',
+  tunelpoligono: 'Escena · Túnel poligonal (paneles de luz, profundidad de campo)',
+  tunellava: 'Escena · Túnel de lava en espiral (cable de luces, roca giroide)',
 });

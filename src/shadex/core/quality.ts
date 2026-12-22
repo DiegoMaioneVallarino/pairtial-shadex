@@ -46,6 +46,9 @@ function layerQuality(l: Layer, tier: Tier) {
       cap(s, 'm4Suavizado', v => (med ? v : 0));
       cap(s, 'k4Iter', v => Math.max(12, Math.round(v * (med ? 0.8 : 0.6))));
       cap(s, 'craFilas', v => (med ? v : 0));
+      cap(s, 'lavCrater2', v => (med ? v : 0));
+      cap(s, 'tpPasos', v => Math.round(v * (med ? 0.75 : 0.5)));
+      cap(s, 'lavPasos', v => Math.round(v * (med ? 0.75 : 0.55)));
       break;
     case 'forma':
       cap(s, 'steps', v => Math.max(med ? 48 : 32, Math.round(v * (med ? 0.75 : 0.55))));
@@ -122,6 +125,7 @@ function escenaPatternMs(s: Record<string, number>, pat: number): number {
     case 14: return 1.8 * v('fcOct', 4) / 4;
     case 15: return 1.5;
     case 16: return 5.5;
+    case 18: return 3.5;
     case 17: return (v('bloLapiz', 1) > 0.5 ? 8.5 : 5);
     default: return 0;
   }
@@ -157,6 +161,8 @@ export function costFeatures(scene: Scene): Record<(typeof COST_FEATURES)[number
             + ((s.snCampo ?? 0) > 0 || (s.snInicioCampo ?? 0) > 0 ? 3.3 * (s.kfIter ?? 12) / 12 : 0)
           : tr === 7 ? 8.5 * work
           : tr === 8 ? (Math.round(s.relGrabado ?? 0) === 1 ? 70 : 50) * ((s.relDetalle ?? 1) > 0.5 ? 1 : 0.85)
+          : tr === 10 ? 92 * (0.4 + 0.6 * (s.tpPasos ?? 180) / 180)
+          : tr === 11 ? 100 * ((s.lavSuperficie ?? 1) >= 2 ? 1.2 : 1) * (0.4 + 0.6 * (s.lavPasos ?? 128) / 128)
           : tr === 9 ? 85 + ((s.esmForma ?? 0) > 0.5 ? 8.5 * 220 * escenaCost(l.shape.program) / 1e4 : 0)
           : ((Math.round(s.camara ?? 1) === 1 ? 2 : 0.6) * work + (pat === 1 ? 10 : pat === 2 ? 5 : 3) + pm) * finK;
         f.escena += ms / 12;

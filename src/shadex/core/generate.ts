@@ -1061,9 +1061,9 @@ function pathOfProg(n: PN): PN | undefined {
   return undefined;
 }
 /* fifth batch: screen patterns, the star nest volume and the fractal glow ----------------------------- */
-const PATTERN_TITLES: Record<number, string> = { 16: 'Pentágonos de El Cairo', 17: 'Bloques a lápiz', 5: 'Cáusticas', 6: 'Cubos isométricos', 7: 'Cráteres', 8: 'Aceite', 9: 'Remolino', 10: 'Orbes', 11: 'Kaliset 4D', 12: 'Campo de Kali', 13: 'Mandelbox 4D', 14: 'Niebla con focos', 15: 'Anillo de luz' };
+const PATTERN_TITLES: Record<number, string> = { 18: 'Disco hiperbólico', 16: 'Pentágonos de El Cairo', 17: 'Bloques a lápiz', 5: 'Cáusticas', 6: 'Cubos isométricos', 7: 'Cráteres', 8: 'Aceite', 9: 'Remolino', 10: 'Orbes', 11: 'Kaliset 4D', 12: 'Campo de Kali', 13: 'Mandelbox 4D', 14: 'Niebla con focos', 15: 'Anillo de luz' };
 function screenScale(r: Rng, pat: number): number {
-  return pat === 16 || pat === 17 ? r.range(0.7, 1.6) : pat === 7 ? r.range(1.5, 3) : pat === 8 ? r.range(2, 4) : pat === 15 ? r.range(2.5, 4) : pat === 11 || pat === 12 ? r.range(1.5, 2.6) : r.range(1.6, 2.6);
+  return pat === 18 ? r.range(1.6, 2.6) : pat === 16 || pat === 17 ? r.range(0.7, 1.6) : pat === 7 ? r.range(1.5, 3) : pat === 8 ? r.range(2, 4) : pat === 15 ? r.range(2.5, 4) : pat === 11 || pat === 12 ? r.range(1.5, 2.6) : r.range(1.6, 2.6);
 }
 /** every constant of the screen patterns, drawn (only the ones of `pat` matter) */
 function screenPatternParams(r: Rng, pat: number): Record<string, number> {
@@ -1083,6 +1083,9 @@ function screenPatternParams(r: Rng, pat: number): Record<string, number> {
     case 16: return { ...base, ...cairoParams(r), caiRelieve: r.range(0.4, 1.2), caiLuz: r.range(0.5, 1.5), caiLineas: r.range(60, 160), caiAmbiente: r.range(0.7, 1.3), caiTonos: r.range(2.5, 8), caiTono: r.range(-3, 3), caiVel: r.range(0.3, 1.5) * sgn(r) };
     case 17: return { ...base, bloEscala: r.range(0.22, 0.5), bloGiro: r.range(-0.2, 0.2), bloMenor: r.range(0.1, 0.22), bloMayor: r.range(0.24, 0.38), bloColor: r.int(0, 4), bloLapiz: r.chance(0.7) ? 1 : 0,
       bloAristas: r.chance(0.8) ? 1 : 0, bloSombra: r.chance(0.8) ? 1 : 0, bloLatido: r.range(0.3, 2), bloVel: r.range(0.3, 1.5) * sgn(r) };
+    case 18: return { ...base, cayAncho: r.range(0.6, 1.8), cayAlto: r.range(0.35, 0.9), cayRedondeo: r.range(0.02, 0.25), cayAgujero: r.chance(0.6) ? r.range(0.02, 0.12) : 0, cayEspejo: r.chance(0.7) ? 1 : 0,
+      caySemiplano: r.chance(0.2) ? 1 : 0, cayZoom: r.chance(0.3) ? r.range(0.5, 2) : 0, cayVel: r.range(0.3, 1.6) * sgn(r), cayBorde: r.range(0.006, 0.02), cayDisco: r.range(0.9, 1.4), cayColor: r.int(0, 3),
+      cayInterior: r.chance(0.7) ? 1 : 0, cayVineta: r.range(0, 0.5) };
     case 15: return { ...base, anRadio: r.range(0.35, 0.6), anVar: r.range(0.1, 0.3), anRuido: r.range(0.4, 1), anRuidoVel: r.range(5, 30), anVaiven: r.range(0, 1), anLuz: r.range(6, 15), anPuntoVel: r.range(0.5, 2) * sgn(r), anColorGiro: r.range(1, 3) * sgn(r) };
     default: return {};
   }
@@ -1307,7 +1310,7 @@ export function collageScene(seed = newSeed()): Scene {
 
 export function escenaScene(seed = newSeed(), only?: string[]): Scene {
   const r = rng('escena:' + seed);
-  const kind = only?.length ? r.pick(only) : wpk(r, [['tunel', 3], ['nebulosa', 2.2], ['jardin', 1.6], ['objeto', 1.8], ['lamina', 1.6], ['poliedro', 1.6], ['cupula', 1.4], ['burbujas', 1.6], ['pantalla', 1.2], ['truchet', 1.2], ['anillos', 1.2], ['reticula', 1.2], ['hibrido', 3.5], ['nido', 2.2], ['brillo', 1.8], ['relieve', 2], ['esmalte', 1.6]] as [string, number][], k => `escena:${k}`);
+  const kind = only?.length ? r.pick(only) : wpk(r, [['tunel', 3], ['nebulosa', 2.2], ['jardin', 1.6], ['objeto', 1.8], ['lamina', 1.6], ['poliedro', 1.6], ['cupula', 1.4], ['burbujas', 1.6], ['pantalla', 1.2], ['truchet', 1.2], ['anillos', 1.2], ['reticula', 1.2], ['hibrido', 3.5], ['nido', 2.2], ['brillo', 1.8], ['relieve', 2], ['esmalte', 1.6], ['tunelpoli', 1.6], ['lava', 1.6]] as [string, number][], k => `escena:${k}`);
   const pal = harmony(r, true);
   const palette = ramp(pal, 0, r);
   const tempo = r.range(0.7, 1.3);
@@ -1432,7 +1435,7 @@ export function escenaScene(seed = newSeed(), only?: string[]): Scene {
     title = 'Burbujas de vidrio';
   } else if (kind === 'pantalla') {
     prog = { forma: nd('sdf.esfera', { radio: 1 }) };
-    const patron = wpk(r, [[5, 3], [6, 2], [1, 1], [3, 1], [2, 1], [7, 2], [8, 1.5], [9, 1.5], [10, 1.5], [11, 1.5], [12, 1], [13, 0.6], [14, 1], [15, 0.8], [16, 1.5], [17, 1.5]] as [number, number][], v => `escena:patron:${v}`);
+    const patron = wpk(r, [[5, 3], [6, 2], [1, 1], [3, 1], [2, 1], [7, 2], [8, 1.5], [9, 1.5], [10, 1.5], [11, 1.5], [12, 1], [13, 0.6], [14, 1], [15, 0.8], [16, 1.5], [17, 1.5], [18, 1.5]] as [number, number][], v => `escena:patron:${v}`);
     const fresh = patron >= 7;
     params = {
       ...screenPatternParams(r, patron),
@@ -1500,6 +1503,28 @@ export function escenaScene(seed = newSeed(), only?: string[]): Scene {
     const post = r.chance(0.6);
     fin = { linear: 1, tonemap: 0, grain: 0.02, vignette: r.range(0.2, 0.4), ...(post ? { dof: r.range(0.6, 1.2), focus: params.relAltura * r.range(0.9, 1.15), focusRange: 0.3, dofEdges: r.range(0.5, 1.2), bloom: r.range(0.2, 0.45), bloomThreshold: r.range(0.5, 0.7), bloomRadius: 1 } : {}) };
     title = cairo ? 'Pentágonos en relieve' : 'Filigrana en relieve';
+  } else if (kind === 'tunelpoli') {
+    prog = { forma: nd('sdf.esfera', { radio: 1 }) };
+    const n = r.pick([3, 3, 4, 5, 6]);
+    params = {
+      camara: 2, trazado: 10, coords: 0, patron: 0,
+      tpLados: n, tpRadio: r.range(2.4, 3.6), tpSegmento: r.range(1.2, 3), tpTorsion: (Math.PI / n / 2) * r.pick([1, 1, -1, 2, 0.5]), tpVentana: r.range(0.45, 0.9), tpVentanaTam: r.range(0.15, 0.3),
+      tpSubdiv: r.range(0.2, 0.8), tpApagadas: r.range(0.15, 0.6), tpTubos: r.int(3, 9), tpTuboR: r.range(0.04, 0.12), tpTuboAnillo: r.range(1.5, 2.1), tpMarco: r.range(0.03, 0.08),
+      tpCurva: r.chance(0.4) ? r.range(0.3, 1) : 0, tpVel: r.range(2, 5) * tempo, tpFOV: r.range(0.85, 1.25), tpInclina: r.chance(0.6) ? r.range(0.5, 1.2) : r.range(-0.2, 0.2), tpGiro: r.range(0.1, 0.6) * sgn(r) * tempo,
+      tpBrillo: r.range(0.7, 1.5), tpPaleta: r.chance(0.5) ? r.range(0.6, 1) : 0,
+    };
+    fin = { linear: 1, tonemap: 0, grain: 0.02, vignette: r.range(0.1, 0.3), ...(r.chance(0.6) ? { dof: r.range(0.6, 1.2), focus: r.range(2, 4), focusRange: 1, dofEdges: r.range(0.3, 0.8) } : {}), ...(r.chance(0.3) ? { bloom: r.range(0.2, 0.4), bloomThreshold: 0.6, bloomRadius: 1 } : {}) };
+    title = n === 3 ? 'Túnel triangular' : 'Túnel poligonal';
+  } else if (kind === 'lava') {
+    prog = { forma: nd('sdf.esfera', { radio: 1 }) };
+    params = {
+      camara: 2, trazado: 11, coords: 0, patron: 0,
+      lavSuperficie: r.int(0, 3), lavForma: r.pick([0, 0, 0, 1, 2, 3, 4]), lavRadio: r.range(0.8, 1.3), lavCrater1: r.range(0.4, 1), lavCrater2: r.chance(0.6) ? r.range(0.4, 1) : 0,
+      lavEspiral: r.range(0.25, 0.8) * sgn(r), lavEspiralR: r.range(0.6, 1.1), lavLuces: r.range(0.3, 0.8), lavCable: r.range(0.015, 0.04), lavBrillo: r.range(16, 64), lavBrilloInt: r.range(64, 256),
+      lavPulso: r.range(1, 6) * sgn(r), lavCurva: r.range(0.3, 1.4), lavVel: r.range(2, 5) * tempo, lavFOV: r.range(0.9, 1.2), lavPaleta: r.chance(0.5) ? r.range(0.5, 1) : 0,
+    };
+    fin = { linear: 0, tonemap: 0, grain: 0.02, vignette: r.range(0.3, 0.55) };
+    title = 'Túnel de lava';
   } else if (kind === 'esmalte') {
     const useF = r.chance(0.25);
     prog = { forma: useF ? nd('sdf.poliedro', { tipo: r.int(3, 5), tamano: r.range(0.9, 1.15) }) : nd('sdf.esfera', { radio: 1 }) };
@@ -1553,6 +1578,8 @@ export function escenaScene(seed = newSeed(), only?: string[]): Scene {
     else if (sp.trazado === 6 && sp.snIter > 8) sp.snIter = Math.max(8, Math.round(sp.snIter * 0.85));
     else if (sp.patron === 11 && sp.k4Iter > 14) sp.k4Iter = Math.max(14, Math.round(sp.k4Iter * 0.85));
     else if (sp.patron === 7 && sp.craFilas > 0.5) sp.craFilas = 0;
+    else if (sp.trazado === 10 && (sp.tpPasos ?? 180) > 110) sp.tpPasos = Math.round((sp.tpPasos ?? 180) * 0.85);
+    else if (sp.trazado === 11 && (sp.lavPasos ?? 128) > 80) sp.lavPasos = Math.round((sp.lavPasos ?? 128) * 0.85);
     else break;
   }
   // one slow parameter breathing
