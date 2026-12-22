@@ -42,6 +42,10 @@ function layerQuality(l: Layer, tier: Tier) {
       cap(s, 'pasos', v => Math.max(med ? 40 : 24, Math.round(v * (med ? 0.75 : 0.5))));
       if (!med) cap(s, 'sombras', v => v * 0.5);
       cap(s, 'rebotes', v => Math.max(2, Math.round(v * (med ? 0.75 : 0.5))));
+      cap(s, 'snPasos', v => Math.max(med ? 14 : 10, Math.round(v * (med ? 0.75 : 0.5))));
+      cap(s, 'm4Suavizado', v => (med ? v : 0));
+      cap(s, 'k4Iter', v => Math.max(12, Math.round(v * (med ? 0.8 : 0.6))));
+      cap(s, 'craFilas', v => (med ? v : 0));
       break;
     case 'forma':
       cap(s, 'steps', v => Math.max(med ? 48 : 32, Math.round(v * (med ? 0.75 : 0.55))));
@@ -79,6 +83,8 @@ export function applyQuality(scene: Scene, tier: Tier): Scene {
   if (tier === 'alta') return scene;
   const out = clone(scene);
   for (const l of out.layers) layerQuality(l, tier);
+  // low tier: no depth of field (it is the costly half of the post pass)
+  if (tier === 'baja' && out.finish) out.finish = { ...out.finish, dof: 0 };
   // animations that drive a capped value must not push it back up
   for (const [path, a] of Object.entries(out.anims ?? {})) {
     const [id, ...rest] = path.split('.');
@@ -102,6 +108,24 @@ export function guessTier(gpu: string): Tier {
 }
 
 /** what drives a scene's cost, per frame and pixel (summed over visible layers) */
+/** frame time (fitted ms) of the screen patterns of the fifth batch: they scale with their loops */
+function escenaPatternMs(s: Record<string, number>, pat: number): number {
+  const v = (k: string, d: number) => s[k] ?? d;
+  switch (pat) {
+    case 7: return 24 * v('craCapas', 3) / 3 * (v('craFilas', 0) > 0.5 ? 2.5 : 1);
+    case 8: return 6.3 * v('aceOct', 15) / 15;
+    case 9: return 14.5 * v('remIter', 19) / 19;
+    case 10: return 13 * v('orbN', 45) / 45;
+    case 11: return 40 * v('k4Iter', 27) / 27 * 0.06 / Math.max(v('k4Capa', 0.06), 0.02);
+    case 12: return 3.3 * v('kfIter', 12) / 12;
+    case 13: return 78 * v('m4Iter', 11) / 11 * v('m4Capas', 3) / 3 * (v('m4Suavizado', 1) > 0.5 ? 1 : 0.2);
+    case 14: return 1.8 * v('fcOct', 4) / 4;
+    case 15: return 1.5;
+    case 16: return 5.5;
+    case 17: return (v('bloLapiz', 1) > 0.5 ? 8.5 : 5);
+    default: return 0;
+  }
+}
 export const COST_FEATURES = ['accumSteps', 'accumSurface', 'accumExtras', 'accumWave', 'accumShafts', 'volTunnel', 'volObject', 'forma', 'escena', 'field', 'weave', 'weaveFlow', 'weaveRelief', 'knot', 'hopf', 'litGlow', 'layers', 'chroma'] as const;
 export function costFeatures(scene: Scene): Record<(typeof COST_FEATURES)[number], number> {
   const f = Object.fromEntries(COST_FEATURES.map(k => [k, 0])) as Record<(typeof COST_FEATURES)[number], number>;
@@ -126,9 +150,15 @@ export function costFeatures(scene: Scene): Record<(typeof COST_FEATURES)[number
         // step; the solid one stops early (more so around an object than inside a tunnel); the sheet barely marches
         const work = (s.pasos ?? 80) * escenaCost(l.shape.program) / 1e4, tr = Math.round(s.trazado ?? 0), pat = Math.round(s.patron ?? 0);
         const fin = Math.round(s.acabado ?? 0), finK = fin === 2 ? 2.1 : fin === 3 ? 1.7 : fin === 4 ? 0.45 : 1;
-        const ms = tr === 1 ? 8.5 * work : tr === 2 ? 7.5 * work : tr === 3 ? 2 + (pat === 1 ? 2 : 0.5) : tr === 4 ? 2.5 + (pat === 1 ? 2 : 0.5)
+        const pm = escenaPatternMs(s, pat);
+        const ms = tr === 1 ? 8.5 * work : tr === 2 ? 7.5 * work : tr === 3 ? 2 + (pat === 1 ? 2 : 0.5) + pm : tr === 4 ? 2.5 + (pat === 1 ? 2 : 0.5) + pm
           : tr === 5 ? 4 * work + 0.6 * (s.rebotes ?? 6)
-          : ((Math.round(s.camara ?? 1) === 1 ? 2 : 0.6) * work + (pat === 1 ? 10 : pat === 2 ? 5 : 3)) * finK;
+          : tr === 6 ? 2 + 0.095 * (s.snPasos ?? 20) * (s.snIter ?? 12) + ((s.snCenir ?? 0) > 0 ? 8.5 * (s.snPasos ?? 20) * escenaCost(l.shape.program) / 1e4 : 0) + pm
+            + ((s.snCampo ?? 0) > 0 || (s.snInicioCampo ?? 0) > 0 ? 3.3 * (s.kfIter ?? 12) / 12 : 0)
+          : tr === 7 ? 8.5 * work
+          : tr === 8 ? (Math.round(s.relGrabado ?? 0) === 1 ? 70 : 50) * ((s.relDetalle ?? 1) > 0.5 ? 1 : 0.85)
+          : tr === 9 ? 85 + ((s.esmForma ?? 0) > 0.5 ? 8.5 * 220 * escenaCost(l.shape.program) / 1e4 : 0)
+          : ((Math.round(s.camara ?? 1) === 1 ? 2 : 0.6) * work + (pat === 1 ? 10 : pat === 2 ? 5 : 3) + pm) * finK;
         f.escena += ms / 12;
         break;
       }
@@ -150,6 +180,9 @@ export function costFeatures(scene: Scene): Record<(typeof COST_FEATURES)[number
     if (l.shade.type === 'lit') f.litGlow += (l.shade.params.glowSamples ?? 0) / 24 * inst;
     if ((l.chroma?.amount ?? 0) > 0) f.chroma += 1;
   }
+  // the post-process pass (depth of field: 25 taps; bloom: mipmaps and 8 taps)
+  if ((scene.finish?.dof ?? 0) > 0) f.escena += 2 / 12;
+  if ((scene.finish?.bloom ?? 0) > 0) f.escena += 1.5 / 12;
   return f;
 }
 /** weights fitted (least squares) against per-template timings; unit ≈ 10 ms in the reference harness */

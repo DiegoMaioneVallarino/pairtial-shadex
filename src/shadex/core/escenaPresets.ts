@@ -22,6 +22,13 @@ const layer = (name: string, prog: keyof typeof ESCENA_PROGRAMS, palette: [strin
   return l;
 };
 
+/** a scene of several layers, composed with blend modes (the shader's own arithmetic) */
+const multi = (name: string, layers: Layer[], f: Partial<Finish>): Scene => ({ ...scene(name, '#000000', layers[0], f), layers });
+const blended = (l: Layer, blend: Layer['blend'], opacity = 1): Layer => { l.blend = blend; l.opacity = opacity; return l; };
+const screenLayer = (name: string, palette: [string, string, string], shape: Record<string, number>) =>
+  layer(name, 'causticas', palette, { camara: 2, trazado: 4, coords: 0, colorPor: 0, escala: 2, animPatron: 0.6, relieve: 0, deformacion: 0, ondas: 0, ...shape });
+const NEST = { camara: 2, trazado: 6, coords: 0, colorPor: 0, yaw: 0, pitch: 0, giro: 0, escala: 2, animPatron: 0.6, relieve: 0, deformacion: 0, ondas: 0 };
+
 export const ESCENA_PRESETS: Record<string, () => Scene> = {
   tunelazulejos: () => scene('Túnel de azulejos', '#000000', layer('Túnel de azulejos', 'azulejos', ['#2b2a7a', '#6ec3f4', '#ff7a3a'], {
     camara: 1, trazado: 0, coords: 1, patron: 1, colorPor: 0, entorno: 0, luzModo: 1, suelo: 0, metrica: 0,
@@ -104,6 +111,48 @@ export const ESCENA_PRESETS: Record<string, () => Scene> = {
     pasos: 99, alcance: 80, umbral: 0.00033, translucidez: 0.7, atravesar: 1, brillo: 0, nucleo: 0, oscurecer: 0, fondo: 1,
     pulsos: 1, pulsoVel: 1.0417, pulsoFrec: 0.1, dispersion: 1, variedad: 1, tono: 0,
   }), { linear: 0, grain: 0 }),
+
+  crateres: () => scene('Cráteres con llamas', '#000000', screenLayer('Cráteres con llamas', ['#0b0c1e', '#7a3cff', '#ffb347'], { patron: 7 }), { linear: 0, grain: 0 }),
+
+  nidodeformado: () => scene('Nido de estrellas deformado', '#000000', layer('Nido de estrellas deformado', 'causticas', ['#0a0820', '#4f63d8', '#c8ff7a'], {
+    ...NEST, patron: 11, snIter: 17, snGiro: 0.05, snDesplaza: 1, snPliegueDesplaza: 1, snCampo: 1, snInicioCampo: 1,
+  }), { linear: 0, grain: 0 }),
+
+  nidoorbes: () => multi('Nido de estrellas con orbes', [
+    screenLayer('Orbes', ['#101030', '#44aaff', '#ff66cc'], { patron: 10, orbFiltro: 1 }),
+    blended(screenLayer('Remolino', ['#000000', '#3060ff', '#a0e0ff'], { patron: 9 }), 'add'),
+    blended(layer('Nido de estrellas', 'causticas', ['#000010', '#2040a0', '#a0d0ff'], { ...NEST, patron: 0, snIter: 13, snCorte: 1.3, snSectores: 4, snSectorEscala: 2, snOnda: 0.03 }), 'multiply'),
+    blended(screenLayer('Aceite', ['#000000', '#3090d0', '#a0e8ff'], { patron: 8, escala: 3, panX: 0.5, panY: 0.5, aceSuave: 1 }), 'add'),
+  ], { linear: 0, grain: 0 }),
+
+  nidomandelbox: () => multi('Nido de estrellas y mandelbox 4D', [
+    layer('Nido de estrellas', 'causticas', ['#05031a', '#5a3cff', '#c0a0ff'], {
+      ...NEST, patron: 13, snDirZ: 0.001, snDesplaza: 1,
+      estrellaModo: 2, estrella: 15, estR: 0.35, estG: 0.2, estB: 0.55, estrellaPatron: 1, estrellaEscala: -5, estrellaPulso: -0.4, estrellaPulsoFrec: 2,
+    }),
+    blended(screenLayer('Niebla con focos', ['#000000', '#3050ff', '#ff70d0'], { patron: 14 }), 'add', 0.51),
+    blended(screenLayer('Anillo de luz', ['#202020', '#9c43fe', '#4cc2e9'], { patron: 15, escala: 3.375, panY: -0.0167 }), 'add'),
+  ], { linear: 0, grain: 0 }),
+
+  brillofractal: () => scene('Brillo fractal con onda', '#000000', layer('Brillo fractal con onda', 'pliegueorden', ['#100018', '#ff40c0', '#40ff90'], {
+    camara: 1, trazado: 7, coords: 0, patron: 0, velocidad: 1, tirones: 0, apego: 0, alabeo: 0, cabeceo: 0, focal: 0.5, oblicua: 0, camX: 0, camY: 0, ojoPez: 0,
+    pasos: 110, paso: 1, alcance: 500, tono: 0, variedad: 1,
+    gloDiv: 8000, gloRitmo: 0.1, gloSat: 0.717, gloRepetir: 20, gloPantalla: 1,
+    ondaAmp: 0.15, ondaFrec: 15, ondaVel: 10, ondaVaiven: 0.1, ondaY: 0.03125,
+    estrellaModo: 1, estrella: 0.031, estR: 0.55, estG: 0.1694, estB: 0.6823, estrellaAspecto: 1.77778, estrellaEscala: 1,
+  }), { linear: 0, grain: 0 }),
+
+  filigrana: () => scene('Filigrana de oro en relieve', '#000000', layer('Filigrana de oro en relieve', 'causticas', ['#3a1040', '#c050c0', '#ffd080'], {
+    camara: 2, trazado: 8, relGrabado: 0, coords: 0, patron: 0,
+  }), { linear: 1, tonemap: 0, vignette: 0.35, grain: 0, dof: 1, focus: 0.75, focusRange: 0.3, dofEdges: 1, bloom: 0.35, bloomThreshold: 0.55, bloomRadius: 1 }),
+
+  pentagonos: () => scene('Pentágonos de El Cairo', '#000000', screenLayer('Pentágonos de El Cairo', ['#202040', '#4080ff', '#ffb040'], { patron: 16, escala: 1 }), { linear: 0, grain: 0, vignette: 0.3 }),
+
+  bloques: () => scene('Bloques a lápiz', '#000000', screenLayer('Bloques a lápiz', ['#202020', '#ffe080', '#3060ff'], { patron: 17, escala: 1 }), { linear: 0, grain: 0 }),
+
+  esmalte: () => scene('Esfera de esmalte y giroide', '#000000', layer('Esfera de esmalte y giroide', 'causticas', ['#400818', '#ff4080', '#ffd040'], {
+    camara: 2, trazado: 9, coords: 0, patron: 0,
+  }), { linear: 1, tonemap: 1, tonemapMode: 2, exposure: 1.1, grain: 0, vignette: 0 }),
 };
 Object.assign(PRESETS, ESCENA_PRESETS);
 Object.assign(PRESET_LABELS, {
@@ -119,4 +168,13 @@ Object.assign(PRESET_LABELS, {
   anillosperiodicos: 'Escena · Anillos periódicos (color por pasos)',
   cubosmemoria: 'Escena · Cubos de memoria (rejilla isométrica, esferas y píxeles)',
   reticulaluz: 'Escena · Retícula de luz (vigas plegadas en capas, pulsos)',
+  crateres: 'Escena · Cráteres con llamas (relieve en capas, curvas de nivel)',
+  nidodeformado: 'Escena · Nido de estrellas deformado (kaliset 4D, campo de Kali)',
+  nidoorbes: 'Escena · Nido de estrellas con orbes (remolino, aceite, multiplicar)',
+  nidomandelbox: 'Escena · Nido de estrellas y mandelbox 4D (estrella, focos, anillo)',
+  brillofractal: 'Escena · Brillo fractal con onda (pliegues ordenados, estrella)',
+  filigrana: 'Escena · Filigrana de oro en relieve (hexágonos, profundidad de campo, resplandor)',
+  pentagonos: 'Escena · Pentágonos de El Cairo (ruedas que giran, relieve)',
+  bloques: 'Escena · Bloques a lápiz (rejilla triangular)',
+  esmalte: 'Escena · Esfera de esmalte y giroide (red, dispersión interna)',
 });

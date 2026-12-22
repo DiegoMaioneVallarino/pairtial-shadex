@@ -774,6 +774,83 @@ Nada de lo que recrean queda fijo:
 - **Varita**: también sortea estas constantes. Dos cubos isométricos o dos cáusticas generados no comparten ya
   ciclo, densidad ni contraste.
 
+**Quinta tanda: nido de estrellas, cráteres y brillo fractal.** Cinco plantillas nuevas:
+- Cráteres con llamas.
+- Nido de estrellas deformado.
+- Nido con orbes.
+- Nido y mandelbox 4D.
+- Brillo fractal con onda.
+
+Se construyen con módulos nuevos. Cada constante de los originales es un parámetro, y la varita las sortea.
+
+- **Trazado «Nido de estrellas»** (volumen kaliset de Kali):
+  - iteraciones, pliegue, pasos, tesela, materia oscura, desvanecimiento, saturación, giro, exposición, origen y viaje;
+  - el origen se puede cortar en sectores o rizar con una onda;
+  - el patrón de pantalla puede desplazar el origen o el pliegue, teñir el volumen o, con el campo de Kali, modular la materia oscura y el inicio del rayo;
+  - «Ceñir a la geometría» concentra las estrellas alrededor del programa.
+- **Trazado «Brillo fractal»**: el rayo nunca se para y suma luz ∝ 1/d.
+  - Se ajustan el divisor, el ritmo del color, la saturación, la repetición del espacio y la distancia mínima.
+  - «La pantalla dobla el fractal» multiplica la sección del fractal por la coordenada de pantalla, con su onda.
+  - La varita mide el brillo en la CPU (la misma marcha, en 48 rayos). Así elige el divisor y descarta los que salen como niebla plana.
+- **Operador `sdf.pliegueOrden`** (fractal de pliegues ordenados): pliegue d − |p|, tres intercambios de ejes, escala que respira y desplazamiento con vaivén. La distancia se mide a líneas, puntos o planos.
+- **Patrones de pantalla** (también sirven como superficie del sólido):
+  - Cráteres con llamas: capas, separación, tamaño, borde, llama, curvas de nivel, luz, filas.
+  - Aceite: octavas que giran.
+  - Remolino de filamentos.
+  - Orbes que nacen y mueren.
+  - Kaliset 4D con zoom.
+  - Campo de Kali.
+  - Mandelbox 4D en capas (con suavizado opcional).
+  - Niebla con dos focos.
+  - Anillo de luz.
+  - «Patrones: colores originales → paleta» lleva sus colores fijos hacia la paleta de la capa.
+- **Estrella encima** (módulo `estrellaModo`): la estrella de cuatro puntas, sumada o multiplicando, con escala, aspecto, pulso, latido y color. Puede ir teñida por el patrón y deformada por la onda de pantalla.
+- **Composición por capas.** Las plantillas de varias capas reproducen la aritmética del original con modos de fusión. Por ejemplo, el nido con orbes es (orbes + remolino) × nido + aceite.
+- **Solo se envía lo que se usa.** La función de una escena solo recibe los parámetros de sus módulos activos, y el inspector solo muestra esos grupos. Esto deja una escena de cuatro capas en unos 120 vectores de uniforms.
+- **Varita:**
+  - familias «nido» y «brillo»;
+  - la pantalla sortea los nueve patrones nuevos;
+  - la «Mezcla de escenas» puede poner encima orbes, filamentos, focos o un anillo (suma), o un nido de estrellas (trama).
+
+**Sexta tanda: relieve extruido, esmalte, teselaciones y post-proceso** (cuatro shaders de Shane y su pase de imagen). Los originales venían sin su pestaña Common. Las funciones que faltaban se reconstruyeron:
+- la rejilla hexagonal;
+- la circunferencia por tres puntos;
+- la rejilla triangular;
+- el BRDF;
+- el lápiz;
+- las texturas, que pasan a ser procedurales.
+
+Plantillas: Filigrana de oro en relieve, Pentágonos de El Cairo, Bloques a lápiz, Esfera de esmalte y giroide.
+
+- **Trazado «Relieve extruido»**: un dibujo 2D levantado sobre un suelo de color, visto por una cámara que se desliza.
+  - El dibujo (modo `relGrabado`) puede ser:
+    - la filigrana hexagonal: anillo con remaches, arcos por los puntos medios con curvatura ajustable, líneas dobles, remaches;
+    - los pentágonos de El Cairo, partidos en triángulos.
+  - Se ajustan las alturas y la cámara: velocidad, rumbo, altura, retroceso, campo de visión y lente.
+  - Material: oro → cromo, paleta, rugosidad, sombra, reflejo y luz de rebote.
+- **Trazado «Esmalte»**: una esfera de red (esmalte y platino) ante un muro giroide enmarcado.
+  - Se ajustan la frecuencia, el grosor y el umbral de la red, la capa interior, los giros, la escala del giroide, el marco y el balanceo.
+  - Color: esquema de esmalte, platino → oro, paleta, dispersión interna y escala de la textura.
+  - «La geometría del programa sustituye a la esfera» pone la red sobre cualquier programa.
+- **Patrón «Pentágonos de El Cairo»**:
+  - geometría de la teselación: escala, sesgo de los vértices, separación de los pivotes;
+  - ruedas que giran: proporción, radio y periodo;
+  - acabado: relieve con mapa de normales, rayas aleatorias y color.
+- **Patrón «Bloques en rejilla triangular»**:
+  - forma: escala, giro de los rayos, bloque pequeño y grande con su latido;
+  - aspecto: cinco esquemas de color, trazo de lápiz, aristas interiores y oclusión falsa.
+- **Post-proceso** (`core/post.ts`, sección «Post-proceso» del acabado):
+  - La pieza se dibuja en una textura (media precisión si la GPU lo admite) y un segundo pase hace la profundidad de campo y el resplandor.
+  - Profundidad de campo: 25 muestras según la distancia al foco. Las escenas trazadas escriben su distancia en `sx_D`. También desenfoca arriba y abajo.
+  - Resplandor: 8 muestras de niveles mip cada vez más borrosos, con un hombro suave para que no se queme.
+  - Funciona en el editor, en la página (`ShadexPage`) y en el HTML incrustado.
+  - En la exportación a Shadertoy, el pase va comentado al final: escena en Buffer A, el pase en Image.
+  - En calidad baja se quita la profundidad de campo.
+- **Las bibliotecas de módulos se emiten solo si alguna capa las usa.** Así el shader de una escena no crece con cada tanda.
+- **Varita:**
+  - familias «relieve» (a veces con post-proceso) y «esmalte»;
+  - la pantalla sortea también pentágonos y bloques.
+
 **Canales laterales** (`engine/aux.ts`): un operador marca la distancia que devuelve con datos extra (trampa de
 órbita, coordenadas de curva). Quien compila los encuentra bajo cualquier envoltura: escalas, uniones,
 complementos.

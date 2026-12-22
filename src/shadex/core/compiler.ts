@@ -9,9 +9,10 @@
  * Coordinate chain for a layer:  world ─(symbol instance)→ symbol space ─(layer transform)→ layer space
  *                                  ─(deform: twist/bend/wave/pinch)→ ─(organic warp)→ shape
  */
+import { postOn, postKey } from './post';
 import { INFL_CURVES, MAX_INSTANCES, MAX_LIGHTS, MAX_REPEAT, MAX_SHEETS, MAX_INFLUENCES, EASES, type Scene, type Layer, type Influence, type Anim, type Ease } from './ir';
 import { SHAPES, SHADES, GLSL_COMMON, GLSL_SHAPES, GLSL_SHADES, GLSL_PERIM, PERIM_FN, SHAPE_FN, SHADE_FN, formaGLSL } from './primitives';
-import { parseEscena, escenaFunction, escenaKey, DEFAULT_ESCENA_TEXT } from './escena';
+import { parseEscena, escenaFunction, escenaKey, escenaParamUsed, escenaLibraries, ESCENA_LIBRARY, DEFAULT_ESCENA_TEXT } from './escena';
 import { parseProgram, programGLSL, measureProgram, programHash, DEFAULT_PROGRAM, DEFAULT_PROGRAM_TEXT, type ProgNode } from '../engine/program';
 
 /* procedural forms: one GLSL function per program, measured once and cached */
@@ -117,7 +118,7 @@ export function structureKey(s: Scene): string {
     .map(l => l.visible ? `${l.id}/${l.shape.type}${formaKey(l)}/${l.shade.type}/${l.blend}/${l.group ?? ''}/${l.mask?.source ?? ''}/${l.morph?.to ?? ''}/${l.fusion?.copies ? 1 : 0}/${l.fusion?.with ?? ''}/${stacked(l) ? 's' : ''}${chromatic(l) ? 'c' : ''}/${inflKey(l)}` : '-')
     .join('|');
   const anims = Object.keys(s.anims ?? {}).sort().join(',');
-  return `${lights}#${groups}#${layers}#${anims}`;
+  return `${lights}#${groups}#${layers}#${anims}#${postKey(s)}`;
 }
 
 const safeComment = (s: string) => s.replace(/[^\w áéíóúñÁÉÍÓÚÑ-]/g, '');
@@ -256,7 +257,8 @@ ${callEach(lightIdx, 'acc+=vec3(pos*I,I);')}
     const RP = (k: keyof Layer['repeat']) => k === 'mode'
       ? f(u('rpm'), s => RPM[L(s).repeat?.mode ?? 'none'] ?? 0)
       : f(u(`rp${k}`), s => (L(s).repeat?.[k] as number) ?? 0, `${id}.repeat.${k}`);
-    const shapeArgs = SHAPES[layer.shape.type].params.map(d => {
+    // a programmable scene only takes the parameters of the modules it uses (its function has no others)
+    const shapeArgs = SHAPES[layer.shape.type].params.filter(d => layer.shape.type !== 'escena' || escenaParamUsed(d.key, layer.shape.params)).map(d => {
       const base = f(u(`s_${d.key}`), s => L(s).shape.params[d.key] ?? d.default, `${id}.shape.${d.key}`);
       if (prefix !== 'u_l') return base;
       const k = infls(layer).findIndex(i => i.target === 'param' && i.param === d.key);
@@ -536,7 +538,7 @@ ${members.map(m => `    ${layerCall.get(m.id)!('go', 'gr', 'gs')}`).join('\n')}
   }
 
   /* finish --------------------------------------------------------------------------------- */
-  const F = (k: keyof Scene['finish']) => f(`u_fin_${k}`, s => s.finish[k], `finish.${k}`);
+  const F = (k: keyof Scene['finish']) => f(`u_fin_${k}`, s => s.finish[k] ?? 0, `finish.${k}`);
   const TM = f('u_fin_tmm', s => s.finish.tonemapMode ?? 0);
   const finish = `
 vec3 sx_finish(vec3 c,vec2 fc){
@@ -573,11 +575,13 @@ vec3 sx_finish(vec3 c,vec2 fc){
 // Generated shader. Shadertoy-compatible: paste into the Image tab.
 ${decls}
 float sx_T; // scene time, drives ping-pong animations
+float sx_D; // distance of the nearest traced surface (depth of field reads it)
 ${GLSL_COMMON}
 ${readByLayer.size ? `vec4 sx_LO[${scene.layers.length}]; vec3 sx_LN[${scene.layers.length}]; float sx_LT[${scene.layers.length}];` : ''}
 ${background}
 ${lights}
 ${[...shapeTypes].map(t => GLSL_SHAPES[t]).join('\n')}
+${[...new Set(visible.filter(l => l.shape.type === 'escena').flatMap(l => escenaLibraries(l.shape.params)))].sort().map(k => ESCENA_LIBRARY[k]).join('\n')}
 ${[...new Set(visible.flatMap(l => (l.shape.type === 'forma' || l.morph?.to === 'forma' ? [formaText(l)] : [])))].map(x => formaFunction(x).code).join('\n')}
 ${[...new Map(visible.filter(l => l.shape.type === 'escena').map(l => [escenaOf(l).name, escenaOf(l).code])).values()].join('\n')}
 ${[...shapeTypes].map(t => GLSL_PERIM[t] ?? '').join('\n')}
@@ -588,12 +592,12 @@ ${finish}
 void mainImage(out vec4 fragColor,in vec2 fragCoord){
   vec2 p=(fragCoord-.5*iResolution.xy)/iResolution.y;
   float t=iTime*${speed};
-  sx_T=t;
+  sx_T=t; sx_D=1e3;
   float px=1.25/iResolution.y;
   vec3 col=sx_background(p,t);
 ${readByLayer.size ? `  for(int k=0;k<${scene.layers.length};k++){ sx_LO[k]=vec4(0.); sx_LN[k]=vec3(0.,0.,1.); sx_LT[k]=0.; }` : ''}
 ${calls.join('\n')}
-  fragColor=vec4(sx_finish(col,fragCoord),1.);
+  fragColor=vec4(sx_finish(col,fragCoord),${postOn(scene.finish) ? 'clamp(sx_D/20.,0.,1.)' : '1.'});
 }
 `;
   return { source, uniforms, floats: nf, colors: nc, vectors: mode === 'runtime' ? pkVec + pcVec : 0, key: structureKey(scene) };

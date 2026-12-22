@@ -1060,6 +1060,135 @@ function pathOfProg(n: PN): PN | undefined {
   for (const c of n.k ?? []) { const x = pathOfProg(c); if (x) return x; }
   return undefined;
 }
+/* fifth batch: screen patterns, the star nest volume and the fractal glow ----------------------------- */
+const PATTERN_TITLES: Record<number, string> = { 16: 'Pentágonos de El Cairo', 17: 'Bloques a lápiz', 5: 'Cáusticas', 6: 'Cubos isométricos', 7: 'Cráteres', 8: 'Aceite', 9: 'Remolino', 10: 'Orbes', 11: 'Kaliset 4D', 12: 'Campo de Kali', 13: 'Mandelbox 4D', 14: 'Niebla con focos', 15: 'Anillo de luz' };
+function screenScale(r: Rng, pat: number): number {
+  return pat === 16 || pat === 17 ? r.range(0.7, 1.6) : pat === 7 ? r.range(1.5, 3) : pat === 8 ? r.range(2, 4) : pat === 15 ? r.range(2.5, 4) : pat === 11 || pat === 12 ? r.range(1.5, 2.6) : r.range(1.6, 2.6);
+}
+/** every constant of the screen patterns, drawn (only the ones of `pat` matter) */
+function screenPatternParams(r: Rng, pat: number): Record<string, number> {
+  const base = { animPatron: r.range(0.4, 0.9), tintePatron: r.chance(0.6) ? r.range(0.4, 1) : 0 };
+  switch (pat) {
+    case 7: return { ...base, craCapas: r.int(2, 4), craSepCerca: r.range(0.15, 0.3), craSepLejos: r.range(0.3, 0.6), craFilas: r.chance(0.4) ? 1 : 0, craTamCerca: r.range(0.1, 0.2), craTamLejos: r.range(0.25, 0.45),
+      craTerra: r.range(0.3, 1.5), craDeriva: r.range(0, 0.12), craRadio: r.range(0.55, 0.85), craRadioVar: r.range(0.05, 0.2), craAnillo: r.range(10, 35), craLlama: r.range(12, 45), craHalo: r.range(3, 9),
+      craLatido: r.range(2, 8), craRuido: r.range(0.6, 1.8), craCurvas: r.chance(0.3) ? 0 : r.range(4, 14), craLinea: r.range(0.02, 0.07), craLuzGiro: r.range(0.2, 1) * sgn(r), craLuzLlama: r.range(0.5, 1.5), craTono: r.range(0.2, 0.5) };
+    case 8: return { ...base, aceOct: r.int(8, 18), aceEscalaIni: r.range(1.5, 3), aceGanancia: r.range(0.38, 0.5), aceCrec: r.range(1.03, 1.12), aceGiro: r.range(15, 50) * sgn(r), aceDerivaGiro: r.range(2, 10), aceDerivaCrec: r.range(1.15, 1.3),
+      acePot: r.range(3, 6), aceContraste: r.range(0.3, 0.8), aceVel: r.range(0.3, 1.2), aceSuave: r.chance(0.5) ? 1 : 0, panX: r.range(0, 1), panY: r.range(0, 1) };
+    case 9: return { ...base, remIter: r.int(12, 24), remPaso: r.range(0.02, 0.045), remOnda: r.range(6, 12), remEmpuje: r.range(0.002, 0.01), remExpansion: r.range(0.12, 0.28), remGiro: r.range(-0.04, 0.04), remBrillo: r.range(100, 400), remVel: r.range(0.1, 0.35), remEscala: r.range(0.15, 0.3) };
+    case 10: return { ...base, orbN: r.int(15, 45), orbTam: r.range(0.03, 0.08), orbVida: r.range(1, 4), orbFase: r.range(2, 7), orbAncho: r.range(0.6, 1.2), orbAlto: r.range(0.35, 0.7), orbCaida: r.range(0.05, 0.15), orbDesfase: r.range(0.2, 1), orbFiltro: r.chance(0.4) ? 1 : 0 };
+    case 11: return { ...base, k4Iter: r.int(18, 30), k4Capa: r.range(0.05, 0.09), k4Zoom: r.range(1.5, 5) * sgn(r), k4Escala: r.range(18, 36), k4A: r.range(6.6, 7.4), k4B: r.range(5.9, 6.7), k4C: r.range(0.4, 1), k4Osc: r.range(0, 0.4), k4Vel: r.range(0.005, 0.02), k4Brillo: r.range(0.7, 1.3) };
+    case 12: return { ...base, ...kaliField(r) };
+    case 13: return { ...base, m4Iter: r.int(8, 12), m4Giro: r.range(0.1, 0.3) * sgn(r), m4Torsion: r.range(0.5, 1.5), m4A: r.range(0.72, 0.88), m4B: r.range(0.82, 0.98), m4C: r.range(1.18, 1.42), m4Capas: r.int(2, 4), m4Sep: r.range(0.4, 0.8), m4Dist: r.range(3.6, 4.4), m4Caida: r.range(1.2, 2.5), m4Zoom: r.range(1.5, 2.5), m4Gamma: r.range(0.4, 0.6), m4Suavizado: r.chance(0.5) ? 1 : 0 };
+    case 14: return { ...base, fcOct: r.int(3, 6), fcZoom: r.range(1.5, 3.5), fcGiro: r.range(0.3, 1) * sgn(r), fcBajo: r.range(1, 2), fcVel: r.range(0.8, 2), fcAncho: r.range(1, 2), fcFoco1: r.range(1, 3), fcFoco2: r.range(2, 5) };
+    case 16: return { ...base, ...cairoParams(r), caiRelieve: r.range(0.4, 1.2), caiLuz: r.range(0.5, 1.5), caiLineas: r.range(60, 160), caiAmbiente: r.range(0.7, 1.3), caiTonos: r.range(2.5, 8), caiTono: r.range(-3, 3), caiVel: r.range(0.3, 1.5) * sgn(r) };
+    case 17: return { ...base, bloEscala: r.range(0.22, 0.5), bloGiro: r.range(-0.2, 0.2), bloMenor: r.range(0.1, 0.22), bloMayor: r.range(0.24, 0.38), bloColor: r.int(0, 4), bloLapiz: r.chance(0.7) ? 1 : 0,
+      bloAristas: r.chance(0.8) ? 1 : 0, bloSombra: r.chance(0.8) ? 1 : 0, bloLatido: r.range(0.3, 2), bloVel: r.range(0.3, 1.5) * sgn(r) };
+    case 15: return { ...base, anRadio: r.range(0.35, 0.6), anVar: r.range(0.1, 0.3), anRuido: r.range(0.4, 1), anRuidoVel: r.range(5, 30), anVaiven: r.range(0, 1), anLuz: r.range(6, 15), anPuntoVel: r.range(0.5, 2) * sgn(r), anColorGiro: r.range(1, 3) * sgn(r) };
+    default: return {};
+  }
+}
+const cairoParams = (r: Rng) => ({ caiEscala: r.range(0.35, 0.8), caiSesgo: r.range(0.6, 1.4), caiPivote: r.range(0.6, 1.6), caiRuedas: r.range(0.2, 0.7), caiRueda: r.range(0.05, 0.1), caiPeriodo: r.range(4, 12), caiSuave: r.range(0.004, 0.015) });
+const kaliField = (r: Rng) => ({ kfIter: r.int(10, 16), kfFuerza: r.range(5, 10), kfPeso: r.range(6, 12), kfVel: r.range(0.05, 0.2), kfX: r.range(-1.05, -0.75), kfY: r.range(-1.15, -0.85), kfZ: r.range(-1.15, -0.85), kfDiv: r.range(1, 1.6), kfBrillo: r.range(4, 6), kfCorte: r.range(0.6, 1) });
+/** the happy star (only read when estrellaModo is on) */
+const starParams = (r: Rng) => ({
+  estrella: r.range(0.01, 0.03), estrellaEscala: r.range(1, 2), estrellaAspecto: r.range(1, 1.8), estrellaPulso: r.chance(0.4) ? r.range(-0.4, 0.4) : 0, estrellaPulsoFrec: r.range(1, 3),
+  estrellaLatido: r.range(0, 0.15), estrellaFrec: r.range(4, 14), estR: r.range(0.3, 0.7), estG: r.range(0.1, 0.5), estB: r.range(0.4, 0.8), estrellaPaleta: r.chance(0.5) ? r.range(0.5, 1) : 0,
+  ondaAmp: r.chance(0.4) ? r.range(0.05, 0.2) : 0, ondaFrec: r.range(8, 20), ondaVel: r.range(4, 12), ondaVaiven: r.range(0, 0.12), ondaY: 0,
+});
+
+/** Star Nest: a kaliset volume, optionally displaced, modulated and tinted by a screen pattern, gathered
+ *  around a lattice, its origin cut in sectors or rippled */
+function nestScene(r: Rng, tempo: number): { prog: { forma: PN }; params: Record<string, number>; title: string } {
+  const pat = wpk(r, [[0, 3], [11, 1.2], [12, 1], [9, 1], [10, 1], [8, 1], [14, 0.8], [13, 0.4], [7, 0.4]] as [number, number][], v => `escena:nido:${v}`);
+  const gather = r.chance(0.3);
+  const forma = !gather ? nd('sdf.esfera', { radio: 1 }) : r.pick([
+    () => nd('sdf.truchet3d', { escala: r.range(0.3, 0.6), grosor: r.range(0.06, 0.14), potencia: r.pick([2, 4, 8]), semilla: r.int(0, 999) }),
+    () => nd('sdf.barras', { periodo: r.range(0.3, 0.7), radio: r.range(0.02, 0.06) }),
+    () => nd('dom.escalar', { s: r.range(0.2, 0.5) }, [nd('sdf.anillos', {})]),
+  ])();
+  const p: Record<string, number> = {
+    ...screenPatternParams(r, pat),
+    camara: 2, trazado: 6, coords: 0, patron: pat, colorPor: 0, yaw: r.range(-0.5, 0.5), pitch: r.range(-0.4, 0.4), giro: r.chance(0.3) ? r.range(-0.05, 0.05) * tempo : 0,
+    escala: pat ? screenScale(r, pat) : 2, relieve: 0, deformacion: 0, ondas: 0, tono: r.range(-0.5, 0.5), variedad: r.range(0.4, 1.4),
+    snIter: r.int(9, 18), snPliegue: r.range(0.48, 0.58), snPasos: r.int(14, 22), snPaso: r.range(0.08, 0.14), snInicio: r.range(0.05, 0.3), snZoom: r.range(0.5, 1.4), snDirZ: r.chance(0.15) ? r.range(0.001, 0.3) : 1,
+    snTesela: r.range(0.6, 1.2), snBrillo: r.range(0.001, 0.0025), snMateria: r.range(0.15, 0.45), snCorte: r.range(1.1, 1.35), snDesvanecer: r.range(0.66, 0.78), snSaturacion: r.range(0.6, 1.1), snGiro: r.range(-0.06, 0.06),
+    snExposicion: 0.01, snX: r.range(-2, 2), snY: r.range(-2, 2), snZ: r.range(-2, 2), snVel: r.chance(0.35) ? r.range(0.002, 0.012) * sgn(r) * tempo : 0,
+    snSectores: r.chance(0.25) ? r.int(3, 8) : 0, snSectorEscala: r.range(1.2, 2.5), snOnda: r.chance(0.3) ? r.range(0.01, 0.05) : 0, snOndaFrec: r.range(4, 14), snOndaVel: r.range(1, 3),
+    snDesplaza: pat && r.chance(0.6) ? r.range(0.2, 1) * sgn(r) : 0, snPliegueDesplaza: pat && r.chance(0.4) ? r.range(0.1, 0.6) : 0, snPatronMult: pat && r.chance(0.35) ? r.range(0.4, 1) : 0,
+    snCampo: r.chance(0.3) ? r.range(0.5, 1) : 0, snInicioCampo: r.chance(0.25) ? 1 : 0, snCenir: gather ? r.range(0.5, 3) : 0, snPaleta: r.chance(0.5) ? r.range(0.4, 1) : 0,
+    ...kaliField(r), estrellaModo: r.chance(0.2) ? 1 : 0, ...starParams(r),
+  };
+  return { prog: { forma }, params: p, title: pat ? `Nido de estrellas · ${PATTERN_TITLES[pat]}` : gather ? 'Nido de estrellas ceñido' : 'Nido de estrellas' };
+}
+
+/** fractal glow: light ∝ 1/d gathered along a ray through a folded fractal; its brightness is measured on
+ *  the CPU (the same march, on a few rays) so the glow is neither black nor burnt */
+function glowScene(r: Rng, tempo: number): { prog: { forma: PN }; params: Record<string, number>; title: string } {
+  const pick = () => wpk(r, [
+    [() => nd('sdf.pliegueOrden', { iteraciones: r.int(7, 9), pliegue: r.range(0.18, 0.42), escala: r.range(1.15, 1.26), escalaOnda: r.range(0, 0.12), escalaVel: r.range(0.1, 0.4), ox: r.range(3, 7), oxOnda: r.range(0, 4), oxVel: r.range(0.1, 0.5),
+      oy: r.range(25, 45), oz: r.range(4, 10), ozOnda: r.range(0, 5), ozVel: r.range(0.2, 0.7), s0: 3, medida: r.pick(['líneas', 'líneas', 'líneas', 'puntos', 'planos']) }), 4],
+    [() => nd('sdf.barras', { periodo: r.range(0.6, 1.6), radio: r.range(0.005, 0.03) }), 1],
+    [() => nd('dom.plieguePlano', { eje: 'y', a: r.range(1.5, 3), c: r.range(1.8, 3.2) }, [nd('dom.cruzAsin', { a: r.range(0.3, 0.8), b: r.range(0.4, 1), amplitud: r.range(0.1, 0.4) }, [nd('sdf.truchet3d', { escala: 1, grosor: r.range(0.02, 0.06), potencia: r.pick([2, 8]), semilla: r.int(0, 999) })])]), 1],
+  ] as [() => PN, number][], () => '')();
+  let forma = pick(), sorted = false, p: Record<string, number> = {};
+  // a glow needs structure: thin bright lines over a dark ground (measured on the CPU, else drawn again)
+  for (let k = 0; k < 6; k++) {
+    sorted = forma.op === 'sdf.pliegueOrden';
+    p = {
+      camara: 1, trazado: 7, coords: 0, patron: 0, velocidad: r.range(0.4, 1.6) * tempo, tirones: r.chance(0.3) ? r.range(0, 0.5) : 0, apego: 0, alabeo: r.chance(0.4) ? r.range(0.1, 0.6) : 0, alabeoV: r.range(0.2, 0.5),
+      cabeceo: r.chance(0.3) ? r.range(0, 0.25) : 0, focal: r.range(0.45, 0.9), oblicua: 0, camX: sorted ? 0 : r.range(-0.4, 0.4), camY: sorted ? 0 : r.range(-0.4, 0.4), ojoPez: r.chance(0.2) ? r.range(0, 0.4) : 0,
+      pasos: r.int(80, 120), paso: 1, alcance: 500, tono: r.range(-0.5, 0.5), variedad: r.range(0.5, 1.5),
+      gloRitmo: r.range(0.04, 0.2), gloSat: r.range(0.5, 0.85), gloRepetir: sorted ? r.pick([0, 20, 20, 20, r.range(12, 35)]) : 0, gloPantalla: sorted && r.chance(0.75) ? r.range(0.7, 1) : 0, gloPaleta: r.chance(0.5) ? r.range(0.5, 1) : 0,
+      gloMin: sorted ? 1e-5 : r.range(0.003, 0.01),
+      ...starParams(r), estrellaModo: r.chance(0.45) ? 1 : 0,
+    };
+    if (glowContrast({ forma }, p) > 2.2) break;
+    forma = pick();
+  }
+  p.gloDiv = glowDivisor({ forma }, p);
+  return { prog: { forma }, params: p, title: sorted ? 'Brillo fractal' : 'Brillo de retícula' };
+}
+/** the glow gathered by a few rays (the tracer's own march, on the CPU), sorted */
+function glowSamples(prog: { forma: PN }, p: Record<string, number>): number[] {
+  const f = toJS(buildField(prog.forma).at(P));
+  const sums: number[] = [];
+  const steps = Math.min(p.pasos ?? 110, 120), rep = p.gloRepetir ?? 0, scr = p.gloPantalla ?? 0, foc = p.focal ?? 1, eMin = p.gloMin ?? 1e-5;
+  for (const t of [1.5, 5]) for (let j = 0; j < 4; j++) for (let i = 0; i < 6; i++) {
+    const ux = (i / 5 - 0.5) * 1.5, uy = (j / 3 - 0.5) * 0.9;
+    const n = Math.hypot(ux, uy, foc), dx = ux / n, dy = uy / n, dz = foc / n;
+    const Q = t * (p.velocidad ?? 1) + (p.tirones ?? 0) * Math.sin(t * 0.6);
+    // the screen factor, ripple included (sxe_onda)
+    const vx = ux * 0.5625 + (p.ondaVaiven ?? 0) * Math.cos(t), vy = uy * 0.5625 + (p.ondaY ?? 0) + (p.ondaVaiven ?? 0) * Math.sin(t);
+    const d = Math.sqrt(Math.max(vx * vx + (vy + 0.01) * vy, 1e-8)), kk = Math.max(p.ondaFrec ?? 15, 0.01) * Math.PI;
+    let nd = (kk * d + (p.ondaAmp ?? 0) * Math.sin(kk * d - (p.ondaVel ?? 10) * t) / d) / kk; if (Math.abs(nd) < 1e-6) nd = 1e-6;
+    const sx = vx * d / nd, sy = vy * d / nd * 1.77778;
+    let g = 0, acc = 0;
+    for (let k = 0; k < steps; k++) {
+      let x = (p.camX ?? 0) + dx * g, y = (p.camY ?? 0) + dy * g, z = Q + dz * g;
+      if (rep > 0) { const m = (v: number) => { const a = v - rep, b = rep * 2; return a - b * Math.floor(a / b) - rep; }; x = m(x); y = m(y); z = m(z); }
+      x *= 1 + (sx - 1) * scr; y *= 1 + (sy - 1) * scr;
+      const e = Math.max(Math.abs(f(x, y, z, t)), eMin);
+      g += e * (p.paso ?? 1);
+      acc += 1 / e;
+      if (g > (p.alcance ?? 500)) break;
+    }
+    sums.push(acc);
+  }
+  return sums.sort((a, b) => a - b);
+}
+const pctOf = (v: number[], q: number) => v[Math.min(v.length - 1, Math.floor(v.length * q))];
+/** how much brighter the bright rays are than the typical one (1 = a flat fog) */
+function glowContrast(prog: { forma: PN }, p: Record<string, number>): number {
+  try { const v = glowSamples(prog, p); return pctOf(v, 0.9) / Math.max(pctOf(v, 0.5), 1e-9); } catch { return 0; }
+}
+/** the divisor that brings the typical gathered glow to the brightness of the original shader */
+export function glowDivisor(prog: { forma: PN }, p: Record<string, number>, target = 0.08, pct = 0.5): number {
+  try {
+    const v = pctOf(glowSamples(prog, p), pct) / target;
+    return Number.isFinite(v) && v > 0 ? (target === 1 ? v : Math.min(50000, Math.max(100, v))) : 8000;
+  } catch { return 8000; }
+}
+
 function hybridScene(r: Rng, tempo: number): { prog: { forma: PN; camino?: PN }; params: Record<string, number>; fin: Partial<Scene['finish']>; title: string } {
   const surface = () => ({
     patron: wpk(r, [[1, 2], [2, 2], [3, 1], [4, 1], [5, 1.2], [6, 0.8], [0, 1]] as [number, number][], () => ''),
@@ -1146,13 +1275,24 @@ export function collageScene(seed = newSeed()): Scene {
   fl.name = `${fl.name} (sobre ${bg.layers[0].name})`;
   layers.push(fl);
   // a light layer over both: caustics, a procedural form's halo, or a texture
-  const over = r.pick(['causticas', 'forma', 'ninguna', 'causticas']);
+  const over = r.pick(['causticas', 'forma', 'ninguna', 'causticas', 'luces', 'nido']);
   if (over === 'causticas') {
     const cs = escenaScene(`${seed}:luz`, ['pantalla']);
     const cl = adopt(cs, cs.layers[0], anims);
     cl.shape.params.patron = 5; cl.shape.params.colorPor = 5; cl.shape.params.escala = r.range(0.4, 1); cl.shade.palette = ['#000000', ...cl.shade.palette.slice(1)] as Layer['shade']['palette'];
     cl.blend = r.pick(['add', 'screen'] as const); cl.opacity = +r.range(0.25, 0.55).toFixed(2); cl.name = 'Luz de agua';
     layers.push(cl);
+  } else if (over === 'luces' || over === 'nido') {
+    // orbs, filaments, a ring or two pulsing lights added on top; or a star nest seen through it
+    const ls = escenaScene(`${seed}:luces`, over === 'nido' ? ['nido'] : ['pantalla']);
+    const ll = adopt(ls, ls.layers[0], anims);
+    if (over === 'luces') {
+      const pat = r.pick([9, 10, 14, 15]);
+      Object.assign(ll.shape.params, screenPatternParams(r, pat), { patron: pat, escala: screenScale(r, pat), relieve: 0, deformacion: 0, estrellaModo: 0 });
+      ll.name = PATTERN_TITLES[pat];
+    }
+    ll.blend = over === 'nido' ? 'screen' : 'add'; ll.opacity = +r.range(0.3, 0.6).toFixed(2);
+    layers.push(ll);
   } else if (over === 'forma') {
     const fs = formScene(`${seed}:halo`);
     const f = fs.layers.find(l => l.shape.type === 'forma');
@@ -1167,7 +1307,7 @@ export function collageScene(seed = newSeed()): Scene {
 
 export function escenaScene(seed = newSeed(), only?: string[]): Scene {
   const r = rng('escena:' + seed);
-  const kind = only?.length ? r.pick(only) : wpk(r, [['tunel', 3], ['nebulosa', 2.2], ['jardin', 1.6], ['objeto', 1.8], ['lamina', 1.6], ['poliedro', 1.6], ['cupula', 1.4], ['burbujas', 1.6], ['pantalla', 1.2], ['truchet', 1.2], ['anillos', 1.2], ['reticula', 1.2], ['hibrido', 3.5]] as [string, number][], k => `escena:${k}`);
+  const kind = only?.length ? r.pick(only) : wpk(r, [['tunel', 3], ['nebulosa', 2.2], ['jardin', 1.6], ['objeto', 1.8], ['lamina', 1.6], ['poliedro', 1.6], ['cupula', 1.4], ['burbujas', 1.6], ['pantalla', 1.2], ['truchet', 1.2], ['anillos', 1.2], ['reticula', 1.2], ['hibrido', 3.5], ['nido', 2.2], ['brillo', 1.8], ['relieve', 2], ['esmalte', 1.6]] as [string, number][], k => `escena:${k}`);
   const pal = harmony(r, true);
   const palette = ramp(pal, 0, r);
   const tempo = r.range(0.7, 1.3);
@@ -1292,8 +1432,10 @@ export function escenaScene(seed = newSeed(), only?: string[]): Scene {
     title = 'Burbujas de vidrio';
   } else if (kind === 'pantalla') {
     prog = { forma: nd('sdf.esfera', { radio: 1 }) };
-    const patron = wpk(r, [[5, 3], [6, 2], [1, 1], [3, 1], [2, 1]] as [number, number][], v => `escena:patron:${v}`);
+    const patron = wpk(r, [[5, 3], [6, 2], [1, 1], [3, 1], [2, 1], [7, 2], [8, 1.5], [9, 1.5], [10, 1.5], [11, 1.5], [12, 1], [13, 0.6], [14, 1], [15, 0.8], [16, 1.5], [17, 1.5]] as [number, number][], v => `escena:patron:${v}`);
+    const fresh = patron >= 7;
     params = {
+      ...screenPatternParams(r, patron),
       camara: 2, trazado: 4, coords: 0, patron, colorPor: patron === 5 ? 5 : r.pick([0, 5]), metrica: r.int(0, 2), animPatron: r.range(0.3, 0.8),
       variedad: r.range(0.7, 1.3), tono: r.range(-0.3, 0.3), blanco: 0, relieve: patron === 5 || patron === 6 ? 0 : r.range(0, 1), deformacion: patron === 6 ? 0 : r.range(0, 0.15), ondas: 0, niveles: r.int(3, 6), coloreadas: r.range(0.3, 0.8),
       // every constant of the screen modules is drawn too
@@ -1301,9 +1443,11 @@ export function escenaScene(seed = newSeed(), only?: string[]): Scene {
       isoCiclo: r.range(8, 30), isoAgujero: r.range(0.25, 0.45), isoEsfera: r.range(0.14, 0.3), isoAltura: r.range(0.2, 0.6), isoPixeles: r.int(5, 16), isoActividad: r.range(0.5, 2), isoBrillo: r.range(3, 10), isoReflejo: r.range(0.1, 0.5), isoCaras: r.range(0.7, 1.6),
       escala: patron === 6 ? r.range(1, 2.4) : patron === 5 ? r.range(0.5, 1.4) : r.range(2, 6), panGiro: patron === 6 ? 3.1416 : r.range(-0.5, 0.5),
       panZoom: patron === 6 ? r.range(0, 0.35) : 0, panDistorsion: patron === 6 ? r.range(0, 0.15) : 0, panVel: patron === 6 ? r.range(0.05, 0.2) * sgn(r) : 0, panOnda: patron === 6 ? r.range(0, 0.7) : 0,
+      ...(fresh ? { relieve: 0, deformacion: 0, escala: screenScale(r, patron), panGiro: r.chance(0.6) ? 0 : r.range(-0.6, 0.6), panZoom: r.chance(0.3) ? r.range(0, 0.25) : 0, panDistorsion: r.chance(0.25) ? r.range(0, 0.1) : 0 } : {}),
+      estrellaModo: fresh && r.chance(0.2) ? 1 : 0, ...starParams(r),
     };
     fin = { linear: 0, tonemap: 0, grain: 0.02 };
-    title = patron === 5 ? 'Cáusticas' : patron === 6 ? 'Cubos isométricos' : 'Patrón';
+    title = PATTERN_TITLES[patron] ?? 'Patrón';
   } else if (kind === 'truchet') {
     prog = { forma: nd('sdf.truchet3d', { escala: 1, grosor: r.range(0.06, 0.16), potencia: r.pick([2, 3, 4, 8, 8, 12]), semilla: r.int(0, 999) }) };
     params = {
@@ -1334,6 +1478,40 @@ export function escenaScene(seed = newSeed(), only?: string[]): Scene {
     };
     fin = { linear: 0, tonemap: 0, grain: 0.02 };
     title = 'Retícula de luz';
+  } else if (kind === 'nido') {
+    const n = nestScene(r, tempo);
+    prog = n.prog; params = n.params; title = n.title;
+    fin = { linear: 0, tonemap: r.range(0, 0.4), grain: 0.02, vignette: r.range(0, 0.25) };
+  } else if (kind === 'brillo') {
+    const g = glowScene(r, tempo);
+    prog = g.prog; params = g.params; title = g.title;
+    fin = { linear: 0, tonemap: r.range(0.2, 0.8), grain: 0.02, vignette: r.range(0, 0.3) };
+  } else if (kind === 'relieve') {
+    const cairo = r.chance(0.3);
+    prog = { forma: nd('sdf.esfera', { radio: 1 }) };
+    params = {
+      camara: 2, trazado: 8, coords: 0, patron: 0, relGrabado: cairo ? 1 : 0, ...cairoParams(r),
+      relTam: r.range(0.32, 0.8), relLinea: r.range(0.006, 0.016), relPunto: r.range(1, 2), relAnillo: r.range(0.25, 0.55), relCurva: r.range(2, 5),
+      relPuntosAnillo: r.pick([18, 24, 36, 48]), relPuntosArco: r.pick([72, 96, 108, 144]), relDetalle: r.chance(0.7) ? 1 : 0,
+      relAltoLinea: r.range(0.015, 0.05), relAltoPunto: r.range(0.02, 0.06), relVel: r.range(0.1, 0.4) * tempo, relRumbo: r.range(-180, 180), relAltura: r.range(0.55, 1.1),
+      relRetroceso: r.range(0.1, 0.5), relFOV: r.range(0.85, 1.3), relLente: r.range(0, 0.15), relCromo: r.chance(0.3) ? 1 : 0, relPaleta: r.chance(0.5) ? r.range(0.5, 1) : 0,
+      relRugoso: r.range(0.15, 0.4), relSombra: r.range(8, 24), relReflejo: r.range(6, 20), relRetro: r.range(3, 10),
+    };
+    const post = r.chance(0.6);
+    fin = { linear: 1, tonemap: 0, grain: 0.02, vignette: r.range(0.2, 0.4), ...(post ? { dof: r.range(0.6, 1.2), focus: params.relAltura * r.range(0.9, 1.15), focusRange: 0.3, dofEdges: r.range(0.5, 1.2), bloom: r.range(0.2, 0.45), bloomThreshold: r.range(0.5, 0.7), bloomRadius: 1 } : {}) };
+    title = cairo ? 'Pentágonos en relieve' : 'Filigrana en relieve';
+  } else if (kind === 'esmalte') {
+    const useF = r.chance(0.25);
+    prog = { forma: useF ? nd('sdf.poliedro', { tipo: r.int(3, 5), tamano: r.range(0.9, 1.15) }) : nd('sdf.esfera', { radio: 1 }) };
+    params = {
+      camara: 2, trazado: 9, coords: 0, patron: 0,
+      esmMuroZ: r.range(2.6, 3.6), esmGiroide: r.range(2, 5), esmMarco: r.range(0.08, 0.2), esmVaiven: r.range(0, 0.2), esmBola: r.range(0.85, 1.3), esmRedFrec: r.range(5, 14),
+      esmRedVel: r.range(0.1, 0.5) * sgn(r) * tempo, esmRedAncho: r.range(0.012, 0.035), esmRedUmbral: r.range(-0.2, 0.6), esmCapa: r.range(0.06, 0.16),
+      esmGiroXY: r.range(0.1, 0.4) * sgn(r) * tempo, esmGiroYZ: r.range(0.2, 0.6) * sgn(r) * tempo, esmForma: useF ? 1 : 0, esmDist: r.range(2.6, 3.4), esmFocal: r.range(0.75, 1.1),
+      esmEsmalte: r.int(0, 2), esmOro: r.chance(0.4) ? 1 : 0, esmPaleta: r.chance(0.5) ? r.range(0.6, 1) : 0, esmSSS: r.range(0.6, 1.5), esmTex: r.range(0.2, 0.5),
+    };
+    fin = { linear: 1, tonemap: 1, tonemapMode: 2, exposure: 1.1, grain: 0.02, vignette: r.range(0, 0.25), ...(r.chance(0.35) ? { bloom: r.range(0.2, 0.4), bloomThreshold: r.range(0.55, 0.7), bloomRadius: 1 } : {}) };
+    title = useF ? 'Esmalte sobre un poliedro' : 'Esfera de esmalte';
   } else if (kind === 'hibrido') {
     const h = hybridScene(r, tempo);
     prog = h.prog; params = h.params; fin = h.fin; title = h.title; bgPlain = r.chance(0.6);
@@ -1368,6 +1546,15 @@ export function escenaScene(seed = newSeed(), only?: string[]): Scene {
   // fit the budget: fewer steps (never below what still reads) rather than a scene that stutters
   // (a dense tracer needs all its steps to gather the fractal: those fit through fewer iterations instead)
   for (let k = 0; k < 6 && kind !== 'jardin' && sceneCost(s) > COST_BUDGET * 1.15 && layer.shape.params.pasos > 40; k++) layer.shape.params.pasos = Math.max(40, Math.round(layer.shape.params.pasos * 0.85));
+  // the star nest and the heavy screen patterns fit through their own loops
+  const sp = layer.shape.params;
+  for (let k = 0; k < 8 && sceneCost(s) > COST_BUDGET * 1.15; k++) {
+    if (sp.m4Suavizado > 0.5 && sp.patron === 13) sp.m4Suavizado = 0;
+    else if (sp.trazado === 6 && sp.snIter > 8) sp.snIter = Math.max(8, Math.round(sp.snIter * 0.85));
+    else if (sp.patron === 11 && sp.k4Iter > 14) sp.k4Iter = Math.max(14, Math.round(sp.k4Iter * 0.85));
+    else if (sp.patron === 7 && sp.craFilas > 0.5) sp.craFilas = 0;
+    else break;
+  }
   // one slow parameter breathing
   if (r.chance(0.4)) {
     const key = kind === 'lamina' ? 'escala' : kind === 'objeto' || kind === 'cupula' ? 'pitch' : kind === 'jardin' ? 'decaimiento' : kind === 'poliedro' ? 'ior' : 'tono';

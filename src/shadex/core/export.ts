@@ -5,8 +5,14 @@
 import { migrate, type Scene } from './ir';
 import { compile } from './compiler';
 import { wrapFragment } from './runtime';
+import { postOn, postShadertoy, postEmbedJS } from './post';
 
-export const toShadertoy = (s: Scene) => compile(s, 'export').source;
+/** The scene for Shadertoy's Image tab. With depth of field or bloom on, the pass that does them goes in a
+ *  comment at the end: the scene then belongs in Buffer A and that code in Image. */
+export const toShadertoy = (s: Scene) => {
+  const src = compile(s, 'export').source;
+  return postOn(s.finish) ? `${src}\n/* ---------------------------------------------------------------------------\n${postShadertoy(s.finish)}\n--------------------------------------------------------------------------- */\n` : src;
+};
 
 export const toJSON = (s: Scene) => JSON.stringify(s, null, 2);
 
@@ -37,7 +43,7 @@ export function validateScene(v: unknown): Scene | null {
 }
 
 export function toEmbed(s: Scene, opts: { scale?: number } = {}): string {
-  const frag = wrapFragment(toShadertoy(s));
+  const frag = wrapFragment(compile(s, 'export').source), post = postOn(s.finish);
   const scale = opts.scale ?? 0.6;
   const safeName = s.name.replace(/[<>&"]/g, '');
   return `<!-- Shadex · ${safeName} · https://shadex — Apache-2.0 -->
@@ -55,12 +61,12 @@ export function toEmbed(s: Scene, opts: { scale?: number } = {}): string {
   gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
-  var ut=gl.getUniformLocation(p,"iTime"),ur=gl.getUniformLocation(p,"iResolution");
+  var ut=gl.getUniformLocation(p,"iTime"),ur=gl.getUniformLocation(p,"iResolution");${post ? '\n  ' + postEmbedJS(s.finish) : ''}
   var still=matchMedia("(prefers-reduced-motion: reduce)").matches,vis=true,t0=performance.now();
   function draw(t){
     var d=Math.min(window.devicePixelRatio||1,2)*${scale},w=Math.max(1,Math.round(c.clientWidth*d)),h=Math.max(1,Math.round(c.clientHeight*d));
     if(c.width!==w||c.height!==h){c.width=w;c.height=h}
-    gl.viewport(0,0,w,h);gl.uniform1f(ut,t);gl.uniform3f(ur,w,h,1);gl.drawArrays(gl.TRIANGLES,0,3);
+    ${post ? 'tgt(w,h);gl.bindFramebuffer(gl.FRAMEBUFFER,fb);' : ''}gl.viewport(0,0,w,h);gl.uniform1f(ut,t);gl.uniform3f(ur,w,h,1);gl.drawArrays(gl.TRIANGLES,0,3);${post ? 'post(w,h,t);' : ''}
   }
   function frame(now){if(vis&&!document.hidden)draw((now-t0)/1000);requestAnimationFrame(frame)}
   if(still){draw(8);addEventListener("resize",function(){draw(8)})}

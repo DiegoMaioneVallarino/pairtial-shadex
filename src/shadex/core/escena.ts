@@ -25,6 +25,8 @@ import { auxOf } from '../engine/aux';
 import type { FieldValue, VFieldValue } from '../engine/types';
 import { getOp } from '../engine/registry';
 import type { ParamDef } from './primitives';
+import { ESCENA_HELPERS2 } from './escenaHelpers2';
+import { ESCENA_HELPERS3 } from './escenaHelpers3';
 
 export interface EscenaProgram {
   /** the geometry: a field program (3D solid, or a 2D band for the sheet tracer) */
@@ -37,14 +39,15 @@ const p = (key: string, label: string, min: number, max: number, def: number, st
   ({ key, label, min, max, step, default: def, ...extra });
 
 /** structural selects (they change the generated code) */
-export const ESCENA_MODES = ['camara', 'trazado', 'coords', 'patron', 'colorPor', 'entorno', 'luzModo', 'suelo', 'metrica', 'acabado'] as const;
+export const ESCENA_MODES = ['camara', 'trazado', 'coords', 'patron', 'colorPor', 'entorno', 'luzModo', 'suelo', 'metrica', 'acabado', 'estrellaModo', 'relGrabado'] as const;
 
 export const ESCENA_PARAMS: ParamDef[] = [
   p('camara', 'Cámara', 0, 2, 1, 1, { int: true, options: ['Órbita', 'Vuelo por un camino', 'Fija'], group: 'Módulos' }),
-  p('trazado', 'Trazado', 0, 5, 0, 1, { int: true, options: ['Sólido', 'Translúcido (luz acumulada)', 'Denso (acumula la trampa)', 'Lámina 2D en el espacio', 'Pantalla 2D (solo el patrón)', 'Vidrio con espejos interiores'], group: 'Módulos' }),
+  p('trazado', 'Trazado', 0, 9, 0, 1, { int: true, options: ['Sólido', 'Translúcido (luz acumulada)', 'Denso (acumula la trampa)', 'Lámina 2D en el espacio', 'Pantalla 2D (solo el patrón)', 'Vidrio con espejos interiores', 'Nido de estrellas (volumen kaliset)', 'Brillo fractal (suma 1/d)', 'Relieve extruido (filigrana sobre un suelo)', 'Esmalte (esfera de red y muro giroide)'], group: 'Módulos' }),
   p('acabado', 'Acabado del sólido', 0, 4, 0, 1, { int: true, options: ['Estudio (relieve y paneles)', 'Clásico (llave, cielo, contraluz)', 'Vidrio caliente', 'Oclusión por pasos', 'Conteo de pasos'], group: 'Módulos' }),
   p('coords', 'Coordenadas de superficie', 0, 2, 1, 1, { int: true, options: ['Espacio', 'Tubo (ángulo y profundidad)', 'Curva (a lo largo y a través)'], group: 'Módulos' }),
-  p('patron', 'Patrón', 0, 6, 1, 1, { int: true, options: ['Liso', 'Azulejos (Voronoi)', 'Ruido', 'Subdivisión', 'Bandas', 'Cáusticas (agua)', 'Cubos isométricos (esferas y píxeles)'], group: 'Módulos' }),
+  p('patron', 'Patrón', 0, 17, 1, 1, { int: true, options: ['Liso', 'Azulejos (Voronoi)', 'Ruido', 'Subdivisión', 'Bandas', 'Cáusticas (agua)', 'Cubos isométricos (esferas y píxeles)', 'Cráteres con llamas', 'Aceite (octavas que giran)', 'Remolino de filamentos', 'Orbes que nacen y mueren', 'Kaliset 4D (capas con zoom)', 'Campo de Kali', 'Mandelbox 4D (color en capas)', 'Niebla con dos focos', 'Anillo de luz', 'Pentágonos de El Cairo', 'Bloques en rejilla triangular'], group: 'Módulos' }),
+  p('estrellaModo', 'Estrella encima', 0, 2, 0, 1, { int: true, options: ['Sin estrella', 'Sumada', 'Multiplicando'], group: 'Módulos' }),
   p('colorPor', 'Color por', 0, 7, 0, 1, { int: true, options: ['Patrón', 'Trampa de órbita', 'Profundidad', 'Normal', 'Espectro exp·sin', 'Intensidad del patrón', 'Posición', 'Caras y aristas del operador'], group: 'Módulos' }),
   p('entorno', 'Entorno', 0, 4, 0, 1, { int: true, options: ['Paneles de luz', 'Cielo con franjas', 'Oscuro', 'Caja de luz con sol', 'Textura de ruido'], group: 'Módulos' }),
   p('luzModo', 'Luz', 0, 1, 1, 1, { int: true, options: ['Sol (dirección)', 'Lámpara que viaja con la cámara'], group: 'Módulos' }),
@@ -71,7 +74,7 @@ export const ESCENA_PARAMS: ParamDef[] = [
   // tracer
   p('pasos', 'Pasos', 8, 200, 90, 1, { int: true, safe: [60, 110], group: 'Trazado' }),
   p('paso', 'Prudencia del paso', 0.1, 1.2, 0.8, 0.01, { group: 'Trazado' }),
-  p('alcance', 'Alcance', 1, 80, 30, 0.1, { group: 'Trazado' }),
+  p('alcance', 'Alcance', 1, 500, 30, 0.1, { group: 'Trazado' }),
   p('umbral', 'Umbral de superficie', 0.0001, 0.02, 0.001, 0.0001, { group: 'Trazado' }),
   p('translucidez', 'Paso translúcido', 0.05, 1.5, 0.6, 0.01, { group: 'Trazado' }),
   p('brillo', 'Brillo acumulado', 0, 5, 1, 0.01, { group: 'Trazado' }),
@@ -111,6 +114,245 @@ export const ESCENA_PARAMS: ParamDef[] = [
   p('refraccion', 'Índice del vidrio caliente', 1, 2.5, 1.35, 0.001, { group: 'Vidrio' }),
   p('cuerpo', 'Color propio del vidrio', 0, 0.6, 0.05, 0.001, { group: 'Vidrio' }),
   p('tinteBrillo', 'Brillos con la paleta', 0, 1, 0, 0.01, { group: 'Vidrio' }),
+  p('panX', 'Desplazamiento fijo X', -10, 10, 0, 0.001, { group: 'Pantalla' }),
+  p('panY', 'Desplazamiento fijo Y', -10, 10, 0, 0.001, { group: 'Pantalla' }),
+  // craters
+  p('craCapas', 'Capas', 1, 5, 3, 1, { int: true, group: 'Cráteres' }),
+  p('craSepCerca', 'Separación (capa cercana)', 0.05, 2, 0.22, 0.001, { group: 'Cráteres' }),
+  p('craSepLejos', 'Separación (capa lejana)', 0.05, 2, 0.42, 0.001, { group: 'Cráteres' }),
+  p('craFilas', 'Repetir en filas', 0, 1, 0, 1, { int: true, group: 'Cráteres' }),
+  p('craTamCerca', 'Tamaño (capa cercana)', 0.02, 1, 0.14, 0.001, { group: 'Cráteres' }),
+  p('craTamLejos', 'Tamaño (capa lejana)', 0.02, 1, 0.34, 0.001, { group: 'Cráteres' }),
+  p('craTerra', 'Ritmo de la terraformación', 0, 5, 0.8, 0.01, { group: 'Cráteres' }),
+  p('craDeriva', 'Deriva de los cráteres', 0, 0.5, 0.05, 0.001, { group: 'Cráteres' }),
+  p('craRadio', 'Radio del borde', 0.2, 1.2, 0.7, 0.001, { group: 'Cráteres' }),
+  p('craRadioVar', 'Irregularidad del borde', 0, 0.5, 0.12, 0.001, { group: 'Cráteres' }),
+  p('craAnillo', 'Finura del borde', 1, 80, 18, 0.1, { group: 'Cráteres' }),
+  p('craLlama', 'Núcleo de la llama', 1, 100, 26, 0.1, { group: 'Cráteres' }),
+  p('craHalo', 'Halo de la llama', 0.5, 30, 5.5, 0.01, { group: 'Cráteres' }),
+  p('craLatido', 'Latido de la llama', 0, 20, 4.2, 0.01, { group: 'Cráteres' }),
+  p('craRuido', 'Escala del ruido', 0.1, 5, 1, 0.01, { group: 'Cráteres' }),
+  p('craCurvas', 'Curvas de nivel', 0, 30, 8, 0.1, { group: 'Cráteres' }),
+  p('craLinea', 'Grosor de las curvas', 0.001, 0.25, 0.04, 0.001, { group: 'Cráteres' }),
+  p('craLuzGiro', 'Giro de la luz', -3, 3, 0.5, 0.01, { group: 'Cráteres' }),
+  p('craLuzLlama', 'Brillo de las llamas', 0, 4, 1, 0.01, { group: 'Cráteres' }),
+  p('craTono', 'Compresión de luces', 0, 2, 0.28, 0.01, { group: 'Cráteres' }),
+  // oil
+  p('aceOct', 'Octavas', 1, 24, 15, 1, { int: true, group: 'Aceite' }),
+  p('aceEscalaIni', 'Escala inicial', 0.2, 8, 2.2, 0.01, { group: 'Aceite' }),
+  p('aceGanancia', 'Ganancia', 0.05, 1.5, 0.44, 0.001, { group: 'Aceite' }),
+  p('aceCrec', 'Crecimiento de la escala', 0.8, 1.6, 1.07, 0.001, { group: 'Aceite' }),
+  p('aceGiro', 'Giro por octava (°)', -180, 180, 30, 0.1, { group: 'Aceite' }),
+  p('aceDerivaGiro', 'Giro de la deriva (°)', -90, 90, 5, 0.1, { group: 'Aceite' }),
+  p('aceDerivaCrec', 'Crecimiento de la deriva', 0.5, 2, 1.232, 0.001, { group: 'Aceite' }),
+  p('acePot', 'Potencia', 0.2, 10, 4.504, 0.001, { group: 'Aceite' }),
+  p('aceContraste', 'Contraste', 0.01, 4, 0.5, 0.001, { group: 'Aceite' }),
+  p('aceVel', 'Velocidad', -4, 4, 0.8, 0.01, { group: 'Aceite' }),
+  p('aceSuave', 'Compresión exponencial', 0, 1, 0, 0.01, { group: 'Aceite' }),
+  // whirl
+  p('remIter', 'Iteraciones', 2, 40, 19, 1, { int: true, group: 'Remolino' }),
+  p('remPaso', 'Crecimiento por vuelta', 0, 0.2, 0.03, 0.0005, { group: 'Remolino' }),
+  p('remOnda', 'Frecuencia de la onda', 0, 30, 9, 0.01, { group: 'Remolino' }),
+  p('remEmpuje', 'Empuje del vórtice (tanh)', 0, 0.05, 0.005, 0.0001, { group: 'Remolino' }),
+  p('remExpansion', 'Expansión', -1, 1, 0.2, 0.001, { group: 'Remolino' }),
+  p('remGiro', 'Giro', -0.5, 0.5, 0.02, 0.001, { group: 'Remolino' }),
+  p('remBrillo', 'Exposición', 5, 2000, 200, 1, { group: 'Remolino' }),
+  p('remVel', 'Velocidad', -2, 2, 0.21, 0.001, { group: 'Remolino' }),
+  p('remEscala', 'Escala', 0.02, 2, 0.2, 0.001, { group: 'Remolino' }),
+  // orbs
+  p('orbN', 'Número de orbes', 1, 96, 45, 1, { int: true, group: 'Orbes' }),
+  p('orbTam', 'Tamaño', 0.005, 1, 0.1, 0.001, { group: 'Orbes' }),
+  p('orbVida', 'Duración de la vida (s)', 0.2, 20, 2, 0.01, { group: 'Orbes' }),
+  p('orbFase', 'Salto entre orbes', 0, 12, 4.5, 0.01, { group: 'Orbes' }),
+  p('orbAncho', 'Ancho del recorrido', 0, 3, 0.889, 0.001, { group: 'Orbes' }),
+  p('orbAlto', 'Alto del recorrido', 0, 3, 0.5, 0.001, { group: 'Orbes' }),
+  p('orbCaida', 'Caída del brillo', -1, 1, 0.1, 0.001, { group: 'Orbes' }),
+  p('orbDesfase', 'Desfase de las vidas', 0, 4, 0.5, 0.001, { group: 'Orbes' }),
+  p('orbFiltro', 'Filtro cian', 0, 1, 0, 0.01, { group: 'Orbes' }),
+  // 4D kaliset
+  p('k4Iter', 'Iteraciones', 1, 40, 27, 1, { int: true, group: 'Kaliset 4D' }),
+  p('k4Capa', 'Separación de las capas', 0.02, 0.5, 0.06, 0.001, { group: 'Kaliset 4D' }),
+  p('k4Zoom', 'Velocidad del zoom', -20, 20, 3, 0.01, { group: 'Kaliset 4D' }),
+  p('k4Escala', 'Escala', 1, 100, 28, 0.1, { group: 'Kaliset 4D' }),
+  p('k4A', 'Constante A', 0, 14, 7, 0.001, { group: 'Kaliset 4D' }),
+  p('k4B', 'Constante B', 0, 14, 6.3, 0.001, { group: 'Kaliset 4D' }),
+  p('k4C', 'Constante C', 0, 14, 0.7, 0.001, { group: 'Kaliset 4D' }),
+  p('k4Osc', 'Oscilación de A', 0, 2, 0.2, 0.001, { group: 'Kaliset 4D' }),
+  p('k4Vel', 'Velocidad', -0.2, 0.2, 0.01, 0.0001, { group: 'Kaliset 4D' }),
+  p('k4Brillo', 'Brillo', 0, 10, 1, 0.01, { group: 'Kaliset 4D' }),
+  // Kali field
+  p('kfIter', 'Iteraciones', 1, 24, 12, 1, { int: true, group: 'Campo de Kali' }),
+  p('kfFuerza', 'Fuerza', 0.5, 30, 7, 0.01, { group: 'Campo de Kali' }),
+  p('kfPeso', 'Caída del peso', 0.5, 40, 9, 0.01, { group: 'Campo de Kali' }),
+  p('kfVel', 'Velocidad del ruido', -1, 1, 0.1, 0.001, { group: 'Campo de Kali' }),
+  p('kfX', 'Desplazamiento X', -2, 1, -0.9, 0.001, { group: 'Campo de Kali' }),
+  p('kfY', 'Desplazamiento Y', -2, 1, -1, 0.001, { group: 'Campo de Kali' }),
+  p('kfZ', 'Desplazamiento Z', -2, 1, -1, 0.001, { group: 'Campo de Kali' }),
+  p('kfDiv', 'Divisor del ruido', 0.3, 5, 1.275, 0.001, { group: 'Campo de Kali' }),
+  p('kfBrillo', 'Brillo', 0.5, 20, 5, 0.01, { group: 'Campo de Kali' }),
+  p('kfCorte', 'Corte', 0, 4, 0.8, 0.01, { group: 'Campo de Kali' }),
+  // 4D mandelbox
+  p('m4Iter', 'Iteraciones', 1, 20, 11, 1, { int: true, group: 'Mandelbox 4D' }),
+  p('m4Giro', 'Giro', -2, 2, 0.2, 0.001, { group: 'Mandelbox 4D' }),
+  p('m4Torsion', 'Torsión con la profundidad', -4, 4, 1, 0.01, { group: 'Mandelbox 4D' }),
+  p('m4A', 'Escala de xyz', 0.2, 2, 0.8, 0.001, { group: 'Mandelbox 4D' }),
+  p('m4B', 'Escala de yzw', 0.2, 2, 0.9, 0.001, { group: 'Mandelbox 4D' }),
+  p('m4C', 'Escala de zwx', 0.2, 2.5, 1.3, 0.001, { group: 'Mandelbox 4D' }),
+  p('m4Capas', 'Capas', 1, 8, 3, 1, { int: true, group: 'Mandelbox 4D' }),
+  p('m4Sep', 'Separación de las capas', 0.05, 3, 0.6, 0.001, { group: 'Mandelbox 4D' }),
+  p('m4Dist', 'Distancia de la cámara', 0.5, 12, 4, 0.01, { group: 'Mandelbox 4D' }),
+  p('m4Caida', 'Caída entre capas', 0.2, 10, 1.8, 0.01, { group: 'Mandelbox 4D' }),
+  p('m4Zoom', 'Zoom', 0.2, 8, 2, 0.01, { group: 'Mandelbox 4D' }),
+  p('m4Gamma', 'Gamma', 0.1, 2, 0.45, 0.001, { group: 'Mandelbox 4D' }),
+  p('m4Suavizado', 'Suavizado de bordes', 0, 1, 1, 1, { int: true, group: 'Mandelbox 4D' }),
+  // focus fog
+  p('fcOct', 'Octavas', 1, 8, 4, 1, { int: true, group: 'Focos' }),
+  p('fcZoom', 'Zoom', 0.2, 10, 2.5, 0.01, { group: 'Focos' }),
+  p('fcGiro', 'Giro', -3, 3, 0.6667, 0.001, { group: 'Focos' }),
+  p('fcBajo', 'Graves (latido)', 0.2, 5, 1.5, 0.01, { group: 'Focos' }),
+  p('fcVel', 'Velocidad de los focos', -5, 5, 1.5, 0.01, { group: 'Focos' }),
+  p('fcAncho', 'Recorrido horizontal', 0, 4, 1.778, 0.001, { group: 'Focos' }),
+  p('fcFoco1', 'Foco cálido', 0, 10, 2, 0.01, { group: 'Focos' }),
+  p('fcFoco2', 'Foco frío', 0, 10, 4, 0.01, { group: 'Focos' }),
+  // light ring
+  p('anRadio', 'Radio', 0.05, 1.5, 0.5, 0.001, { group: 'Anillo de luz' }),
+  p('anVar', 'Irregularidad', 0, 0.8, 0.25, 0.001, { group: 'Anillo de luz' }),
+  p('anRuido', 'Escala del ruido', 0.05, 5, 0.65, 0.001, { group: 'Anillo de luz' }),
+  p('anRuidoVel', 'Velocidad del ruido', 0, 60, 23.5, 0.01, { group: 'Anillo de luz' }),
+  p('anVaiven', 'Vaivén del radio', 0, 2, 1, 0.01, { group: 'Anillo de luz' }),
+  p('anLuz', 'Caída de la luz', 0.5, 60, 10, 0.01, { group: 'Anillo de luz' }),
+  p('anPuntoVel', 'Velocidad del destello', -6, 6, -1, 0.01, { group: 'Anillo de luz' }),
+  p('anColorGiro', 'Giro del color', -8, 8, 2, 0.01, { group: 'Anillo de luz' }),
+  // star nest
+  p('snIter', 'Iteraciones', 1, 30, 12, 1, { int: true, group: 'Nido de estrellas' }),
+  p('snPliegue', 'Parámetro del pliegue', 0.2, 1, 0.53, 0.001, { group: 'Nido de estrellas' }),
+  p('snPasos', 'Pasos de volumen', 1, 40, 20, 1, { int: true, group: 'Nido de estrellas' }),
+  p('snPaso', 'Longitud del paso', 0.01, 0.5, 0.1, 0.001, { group: 'Nido de estrellas' }),
+  p('snInicio', 'Inicio del rayo', 0, 2, 0.1, 0.001, { group: 'Nido de estrellas' }),
+  p('snZoom', 'Zoom', 0.05, 4, 0.8, 0.001, { group: 'Nido de estrellas' }),
+  p('snDirZ', 'Profundidad de la mirada', 0.001, 3, 1, 0.001, { group: 'Nido de estrellas' }),
+  p('snTesela', 'Tesela', 0.1, 3, 0.85, 0.001, { group: 'Nido de estrellas' }),
+  p('snBrillo', 'Brillo de las estrellas', 0, 0.01, 0.0015, 0.00001, { group: 'Nido de estrellas' }),
+  p('snMateria', 'Materia oscura', 0, 1, 0.3, 0.001, { group: 'Nido de estrellas' }),
+  p('snCorte', 'Paso de la materia oscura', 0.5, 2, 1.2, 0.001, { group: 'Nido de estrellas' }),
+  p('snDesvanecer', 'Desvanecer con la distancia', 0.3, 1, 0.73, 0.001, { group: 'Nido de estrellas' }),
+  p('snSaturacion', 'Saturación', 0, 2, 0.85, 0.001, { group: 'Nido de estrellas' }),
+  p('snGiro', 'Giro del pliegue', -0.5, 0.5, 0.01, 0.0001, { group: 'Nido de estrellas' }),
+  p('snExposicion', 'Exposición', 0.001, 0.1, 0.01, 0.0001, { group: 'Nido de estrellas' }),
+  p('snX', 'Origen X', -10, 10, 1, 0.001, { group: 'Nido de estrellas' }),
+  p('snY', 'Origen Y', -10, 10, 0.5, 0.001, { group: 'Nido de estrellas' }),
+  p('snZ', 'Origen Z', -10, 10, 0.5, 0.001, { group: 'Nido de estrellas' }),
+  p('snVel', 'Viaje', -0.1, 0.1, 0, 0.0001, { group: 'Nido de estrellas' }),
+  p('snSectores', 'Sectores del origen', 0, 12, 0, 1, { int: true, group: 'Nido de estrellas' }),
+  p('snSectorEscala', 'Escala de los sectores', 0.2, 4, 2, 0.01, { group: 'Nido de estrellas' }),
+  p('snOnda', 'Onda del origen', 0, 0.3, 0, 0.001, { group: 'Nido de estrellas' }),
+  p('snOndaFrec', 'Frecuencia de la onda', 0, 40, 8, 0.01, { group: 'Nido de estrellas' }),
+  p('snOndaVel', 'Velocidad de la onda', -10, 10, 2, 0.01, { group: 'Nido de estrellas' }),
+  p('snDesplaza', 'El patrón desplaza el origen', -2, 2, 0, 0.001, { group: 'Nido de estrellas' }),
+  p('snPliegueDesplaza', 'El patrón desplaza el pliegue', -2, 2, 0, 0.001, { group: 'Nido de estrellas' }),
+  p('snPatronMult', 'El patrón tiñe el volumen', 0, 1, 0, 0.01, { group: 'Nido de estrellas' }),
+  p('snCampo', 'Campo de Kali modula', 0, 1, 0, 0.01, { group: 'Nido de estrellas' }),
+  p('snInicioCampo', 'El ruido marca el inicio', 0, 1, 0, 0.01, { group: 'Nido de estrellas' }),
+  p('snCenir', 'Ceñir a la geometría', 0, 20, 0, 0.01, { group: 'Nido de estrellas' }),
+  p('snPaleta', 'Color de la paleta', 0, 1, 0, 0.01, { group: 'Nido de estrellas' }),
+  // fractal glow
+  p('gloDiv', 'Divisor del brillo', 100, 50000, 8000, 1, { group: 'Brillo fractal' }),
+  p('gloRitmo', 'Ritmo del color', 0, 1, 0.1, 0.0001, { group: 'Brillo fractal' }),
+  p('gloSat', 'Saturación', 0, 1, 0.717, 0.001, { group: 'Brillo fractal' }),
+  p('gloRepetir', 'Repetición del espacio', 0, 100, 20, 0.1, { group: 'Brillo fractal' }),
+  p('gloPantalla', 'La pantalla dobla el fractal', 0, 1, 0, 0.01, { group: 'Brillo fractal' }),
+  p('gloPaleta', 'Color de la paleta', 0, 1, 0, 0.01, { group: 'Brillo fractal' }),
+  p('gloMin', 'Distancia mínima (tope del brillo)', 0.00001, 0.05, 0.00001, 0.00001, { group: 'Brillo fractal' }),
+  // screen ripple
+  p('ondaAmp', 'Amplitud de la onda', 0, 1, 0, 0.001, { group: 'Onda de pantalla' }),
+  p('ondaFrec', 'Frecuencia (× π)', 0.5, 60, 15, 0.01, { group: 'Onda de pantalla' }),
+  p('ondaVel', 'Velocidad', -30, 30, 10, 0.01, { group: 'Onda de pantalla' }),
+  p('ondaVaiven', 'Vaivén del centro', 0, 0.5, 0, 0.001, { group: 'Onda de pantalla' }),
+  p('ondaY', 'Altura del centro', -0.5, 0.5, 0, 0.001, { group: 'Onda de pantalla' }),
+  // happy star
+  p('estrella', 'Intensidad', 0, 40, 1, 0.0001, { group: 'Estrella' }),
+  p('estrellaPatron', 'Teñida por el patrón', 0, 1, 0, 0.01, { group: 'Estrella' }),
+  p('estrellaEscala', 'Escala', -10, 10, 1, 0.001, { group: 'Estrella' }),
+  p('estrellaAspecto', 'Estiramiento vertical', 0.2, 4, 1, 0.001, { group: 'Estrella' }),
+  p('estrellaPulso', 'Pulso del tamaño', -1, 1, 0, 0.001, { group: 'Estrella' }),
+  p('estrellaPulsoFrec', 'Ritmo del pulso', 0, 10, 2, 0.01, { group: 'Estrella' }),
+  p('estrellaLatido', 'Latido de las puntas', 0, 0.5, 0.1, 0.001, { group: 'Estrella' }),
+  p('estrellaFrec', 'Ritmo del latido', 0, 40, 12, 0.01, { group: 'Estrella' }),
+  p('estR', 'Rojo', 0, 2, 0.55, 0.001, { group: 'Estrella' }),
+  p('estG', 'Verde', 0, 2, 0.17, 0.001, { group: 'Estrella' }),
+  p('estB', 'Azul', 0, 2, 0.69, 0.001, { group: 'Estrella' }),
+  p('estrellaPaleta', 'Color de la paleta', 0, 1, 0, 0.01, { group: 'Estrella' }),
+  // Cairo pentagons
+  p('caiEscala', 'Escala de la teselación', 0.1, 2, 0.5, 0.001, { group: 'Pentágonos de El Cairo' }),
+  p('caiSesgo', 'Sesgo de los vértices', 0, 2, 1, 0.001, { group: 'Pentágonos de El Cairo' }),
+  p('caiPivote', 'Separación de los pivotes', 0, 3, 1, 0.001, { group: 'Pentágonos de El Cairo' }),
+  p('caiRuedas', 'Proporción de ruedas', 0, 1, 0.5, 0.01, { group: 'Pentágonos de El Cairo' }),
+  p('caiRueda', 'Radio de la rueda', 0.01, 0.2, 0.07, 0.001, { group: 'Pentágonos de El Cairo' }),
+  p('caiPeriodo', 'Periodo del giro (s)', 0.5, 30, 8, 0.01, { group: 'Pentágonos de El Cairo' }),
+  p('caiSuave', 'Suavizado de las aristas', 0.001, 0.05, 0.008, 0.0005, { group: 'Pentágonos de El Cairo' }),
+  p('caiRelieve', 'Relieve', 0, 3, 0.75, 0.01, { group: 'Pentágonos de El Cairo' }),
+  p('caiLuz', 'Vaivén de la luz', 0, 3, 1, 0.01, { group: 'Pentágonos de El Cairo' }),
+  p('caiLineas', 'Densidad de las rayas', 10, 400, 100, 1, { group: 'Pentágonos de El Cairo' }),
+  p('caiAmbiente', 'Luz ambiente', 0, 3, 1, 0.01, { group: 'Pentágonos de El Cairo' }),
+  p('caiTonos', 'Dispersión del color (÷)', 1, 12, 4.5, 0.01, { group: 'Pentágonos de El Cairo' }),
+  p('caiTono', 'Tono', -3.2, 3.2, 0, 0.01, { group: 'Pentágonos de El Cairo' }),
+  p('caiVel', 'Deriva', -4, 4, 1, 0.01, { group: 'Pentágonos de El Cairo' }),
+  // triangle blocks
+  p('bloEscala', 'Escala de la rejilla', 0.08, 1.5, 0.3333, 0.001, { group: 'Bloques' }),
+  p('bloGiro', 'Giro de los rayos', -0.5, 0.5, -0.0982, 0.001, { group: 'Bloques' }),
+  p('bloMenor', 'Bloque pequeño (× lado)', 0.02, 0.5, 0.1667, 0.001, { group: 'Bloques' }),
+  p('bloMayor', 'Bloque grande (× lado)', 0.02, 0.6, 0.3077, 0.001, { group: 'Bloques' }),
+  p('bloColor', 'Esquema de color', 0, 4, 0, 1, { int: true, options: ['Primarios y gris', 'Secundarios y gris', 'Rojo y colores', 'Tierra', 'Grises'], group: 'Bloques' }),
+  p('bloLapiz', 'Trazo de lápiz', 0, 1, 1, 1, { int: true, group: 'Bloques' }),
+  p('bloAristas', 'Aristas interiores', 0, 1, 1, 1, { int: true, group: 'Bloques' }),
+  p('bloSombra', 'Oclusión falsa', 0, 1, 1, 1, { int: true, group: 'Bloques' }),
+  p('bloLatido', 'Ritmo del tamaño', 0, 6, 1, 0.01, { group: 'Bloques' }),
+  p('bloVel', 'Deriva', -4, 4, 1, 0.01, { group: 'Bloques' }),
+  // extruded relief
+  p('relGrabado', 'Dibujo en relieve', 0, 1, 0, 1, { int: true, options: ['Filigrana hexagonal', 'Pentágonos de El Cairo'], group: 'Relieve extruido' }),
+  p('relTam', 'Tamaño del hexágono', 0.1, 2, 0.5, 0.001, { group: 'Relieve extruido' }),
+  p('relLinea', 'Grosor de las líneas', 0.002, 0.05, 0.01, 0.0005, { group: 'Relieve extruido' }),
+  p('relPunto', 'Tamaño de los remaches (× línea)', 0.5, 4, 1.25, 0.01, { group: 'Relieve extruido' }),
+  p('relAnillo', 'Anillo central (× radio)', 0.1, 0.9, 0.375, 0.001, { group: 'Relieve extruido' }),
+  p('relCurva', 'Curvatura de los arcos', 1.5, 8, 3, 0.01, { group: 'Relieve extruido' }),
+  p('relPuntosAnillo', 'Remaches del anillo', 6, 96, 36, 6, { int: true, group: 'Relieve extruido' }),
+  p('relPuntosArco', 'Remaches de los arcos', 12, 240, 108, 12, { int: true, group: 'Relieve extruido' }),
+  p('relDetalle', 'Detalle interior', 0, 1, 1, 1, { int: true, group: 'Relieve extruido' }),
+  p('relAltoLinea', 'Altura de las líneas', 0.005, 0.15, 0.03, 0.001, { group: 'Relieve extruido' }),
+  p('relAltoPunto', 'Altura de los remaches', 0.005, 0.15, 0.04, 0.001, { group: 'Relieve extruido' }),
+  p('relVel', 'Velocidad de la cámara', -2, 2, 0.25, 0.001, { group: 'Relieve extruido' }),
+  p('relRumbo', 'Rumbo (°)', -180, 180, 30, 0.1, { group: 'Relieve extruido' }),
+  p('relAltura', 'Altura de la cámara', 0.15, 4, 0.75, 0.001, { group: 'Relieve extruido' }),
+  p('relRetroceso', 'Retroceso de la cámara', -2, 2, 0.24, 0.001, { group: 'Relieve extruido' }),
+  p('relFOV', 'Campo de visión', 0.3, 3, 1.0718, 0.001, { group: 'Relieve extruido' }),
+  p('relLente', 'Distorsión de lente', -0.5, 0.5, 0.1, 0.001, { group: 'Relieve extruido' }),
+  p('relCromo', 'Oro → cromo', 0, 1, 0, 0.01, { group: 'Relieve extruido' }),
+  p('relPaleta', 'Color de la paleta', 0, 1, 0, 0.01, { group: 'Relieve extruido' }),
+  p('relRugoso', 'Rugosidad', 0.02, 1, 0.25, 0.001, { group: 'Relieve extruido' }),
+  p('relSombra', 'Dureza de la sombra', 1, 64, 16, 0.1, { group: 'Relieve extruido' }),
+  p('relReflejo', 'Reflejo del metal', 0, 40, 16, 0.1, { group: 'Relieve extruido' }),
+  p('relRetro', 'Luz de rebote', 0, 20, 8, 0.01, { group: 'Relieve extruido' }),
+  // enamel
+  p('esmMuroZ', 'Distancia del muro', 1.5, 8, 3, 0.01, { group: 'Esmalte' }),
+  p('esmGiroide', 'Escala del giroide', 0.5, 12, 3.1416, 0.001, { group: 'Esmalte' }),
+  p('esmMarco', 'Grosor del marco', 0.02, 0.5, 0.14, 0.001, { group: 'Esmalte' }),
+  p('esmVaiven', 'Balanceo del muro', 0, 0.8, 0.0982, 0.001, { group: 'Esmalte' }),
+  p('esmBola', 'Radio de la esfera', 0.3, 2, 1.1, 0.001, { group: 'Esmalte' }),
+  p('esmRedFrec', 'Frecuencia de la red', 1, 30, 9, 0.01, { group: 'Esmalte' }),
+  p('esmRedVel', 'Velocidad de la red', -3, 3, 0.25, 0.001, { group: 'Esmalte' }),
+  p('esmRedAncho', 'Grosor de la red', 0.002, 0.1, 0.02, 0.0005, { group: 'Esmalte' }),
+  p('esmRedUmbral', 'Umbral de la red', -1, 1, 0.35, 0.001, { group: 'Esmalte' }),
+  p('esmCapa', 'Grosor de la capa interior', 0.02, 0.4, 0.1, 0.001, { group: 'Esmalte' }),
+  p('esmGiroXY', 'Giro XY', -3, 3, 0.25, 0.001, { group: 'Esmalte' }),
+  p('esmGiroYZ', 'Giro YZ', -3, 3, 0.5, 0.001, { group: 'Esmalte' }),
+  p('esmForma', 'La geometría del programa sustituye a la esfera', 0, 1, 0, 1, { int: true, group: 'Esmalte' }),
+  p('esmDist', 'Distancia de la cámara', 1, 8, 3, 0.01, { group: 'Esmalte' }),
+  p('esmFocal', 'Focal', 0.3, 3, 0.9, 0.001, { group: 'Esmalte' }),
+  p('esmEsmalte', 'Color del esmalte', 0, 2, 0, 1, { int: true, options: ['Rosa y amarillo', 'Azulado', 'Verdoso'], group: 'Esmalte' }),
+  p('esmOro', 'Platino → oro', 0, 1, 0, 0.01, { group: 'Esmalte' }),
+  p('esmPaleta', 'Esmalte de la paleta', 0, 1, 0, 0.01, { group: 'Esmalte' }),
+  p('esmSSS', 'Dispersión interna', 0, 4, 1, 0.01, { group: 'Esmalte' }),
+  p('esmTex', 'Escala de la textura', 0.05, 2, 0.3333, 0.001, { group: 'Esmalte' }),
   // surface
   p('escala', 'Escala del patrón', 0.05, 20, 1.5, 0.01, { group: 'Superficie' }),
   p('sectores', 'Caleidoscopio (sectores)', 0, 24, 8, 1, { int: true, group: 'Superficie' }),
@@ -135,6 +377,7 @@ export const ESCENA_PARAMS: ParamDef[] = [
   p('tono', 'Desplazamiento de paleta', -2, 2, 0, 0.01, { group: 'Color' }),
   p('variedad', 'Variedad de color', 0, 4, 0.6, 0.01, { group: 'Color' }),
   p('blanco', 'Mezcla con blanco', 0, 1, 0.3, 0.01, { group: 'Color' }),
+  p('tintePatron', 'Patrones: colores originales → paleta', 0, 1, 0, 0.01, { group: 'Color' }),
   // light
   p('luzX', 'Luz X', -3, 3, 0.6, 0.01, { group: 'Luz' }),
   p('luzY', 'Luz Y', -3, 3, 0.5, 0.01, { group: 'Luz' }),
@@ -167,6 +410,46 @@ export const ESCENA_PARAMS: ParamDef[] = [
   p('sueloY', 'Altura del suelo', -5, 5, -0.62, 0.01, { group: 'Atmósfera' }),
   p('sueloEscala', 'Escala de las baldosas', 0.2, 20, 4, 0.01, { group: 'Atmósfera' }),
 ];
+
+/** which parameter groups the modes use: the others are neither sent to the GPU nor shown */
+const PATTERN_GROUPS: Record<string, number> = { 'Cáusticas': 5, 'Cubos isométricos': 6, 'Cráteres': 7, 'Aceite': 8, 'Remolino': 9, 'Orbes': 10, 'Kaliset 4D': 11, 'Mandelbox 4D': 13, 'Focos': 14, 'Anillo de luz': 15 };
+const GROUP_OF = new Map(ESCENA_PARAMS.map(d => [d.key, d.group]));
+export function escenaGroupUsed(group: string | undefined, modes: Record<string, number>): boolean {
+  if (!group) return true;
+  const m = (k: string) => Math.round(modes[k] ?? ESCENA_PARAMS.find(d => d.key === k)?.default ?? 0);
+  const tr = m('trazado'), pat = m('patron');
+  if (group in PATTERN_GROUPS) return pat === PATTERN_GROUPS[group];
+  switch (group) {
+    case 'Campo de Kali': return pat === 12 || tr === 6;
+    case 'Pentágonos de El Cairo': return pat === 16 || (tr === 8 && m('relGrabado') === 1);
+    case 'Bloques': return pat === 17;
+    case 'Relieve extruido': return tr === 8;
+    case 'Esmalte': return tr === 9;
+    case 'Pantalla': return tr === 4 || tr === 6;
+    case 'Vidrio': return tr === 5 || m('acabado') === 2;
+    case 'Nido de estrellas': return tr === 6;
+    case 'Brillo fractal': return tr === 7;
+    case 'Onda de pantalla': return tr === 7 || m('estrellaModo') > 0;
+    case 'Estrella': return m('estrellaModo') > 0;
+    // the screen tracers ignore the 3D camera (unless the tube coordinates read its speed), the volume
+    // and the glow ignore lights and fog
+    case 'Cámara': return (tr !== 4 || m('coords') === 1) && tr !== 8 && tr !== 9;
+    case 'Trazado': return tr !== 4 && tr !== 6 && tr !== 8 && tr !== 9;
+    case 'Luz': case 'Atmósfera': return tr !== 4 && tr !== 6 && tr !== 7 && tr !== 8 && tr !== 9;
+    default: return true;
+  }
+}
+export const escenaParamUsed = (key: string, modes: Record<string, number>) => escenaGroupUsed(GROUP_OF.get(key), modes);
+
+/** the module libraries a scene's modes need (emitted once per shader, only when some layer uses them) */
+export function escenaLibraries(modes: Record<string, number>): string[] {
+  const m = (k: string) => Math.round(modes[k] ?? ESCENA_PARAMS.find(d => d.key === k)?.default ?? 0);
+  const tr = m('trazado'), pat = m('patron'), libs: string[] = [];
+  if ((pat >= 7 && pat <= 15) || tr === 6 || tr === 7 || m('estrellaModo') > 0) libs.push('h2');
+  if (pat === 16 || pat === 17 || tr === 8 || tr === 9) libs.push('h3');
+  return libs;
+}
+export const ESCENA_LIBRARY: Record<string, string> = { h2: ESCENA_HELPERS2, h3: ESCENA_HELPERS3 };
 
 /* GLSL helpers shared by every scene ------------------------------------------------------------ */
 export const ESCENA_HELPERS = /* glsl */ `
@@ -347,7 +630,7 @@ export function escenaFunction(text: string, modes: Record<string, number>): { n
 function generate(name: string, prog: EscenaProgram, M: Record<string, number>): string {
   const m = (k: typeof ESCENA_MODES[number]) => Math.round(M[k] ?? ESCENA_PARAMS.find(d => d.key === k)!.default);
   const camara = m('camara'), trazado = m('trazado'), coords = m('coords'), patron = m('patron'), colorPor = m('colorPor'),
-    entorno = m('entorno'), luzModo = m('luzModo'), suelo = m('suelo'), metrica = m('metrica'), acabado = m('acabado');
+    entorno = m('entorno'), luzModo = m('luzModo'), suelo = m('suelo'), metrica = m('metrica'), acabado = m('acabado'), estrellaModo = m('estrellaModo'), relGrabado = m('relGrabado');
 
   let field: FieldValue | null = null, lod: FieldValue | null = null;
   try { field = buildField(prog.forma); } catch { field = null; }
@@ -377,8 +660,8 @@ function generate(name: string, prog: EscenaProgram, M: Record<string, number>):
   } else parts.push(`vec2 ${PT}(float z,float time){ return vec2(0.); }`);
   if (trazado === 5) parts.push(`float ${name}_in(vec3 q,float time,float esf){ return min(min(-${PL}(q,time),${ED}(q,time)-5e-3),length(q)-esf); }`);
 
-  const args = ESCENA_PARAMS.map(d => `float P_${d.key}`).join(',');
-  const fixedCam = camara === 2;
+  const args = ESCENA_PARAMS.filter(d => escenaParamUsed(d.key, M)).map(d => `float P_${d.key}`).join(',');
+  const unusedConsts = ESCENA_PARAMS.filter(d => !escenaParamUsed(d.key, M)).map(d => `const float P_${d.key}=${g(d.default)};`).join('');
 
   /* camera */
   const camera = camara === 0 ? `
@@ -508,8 +791,40 @@ function generate(name: string, prog: EscenaProgram, M: Record<string, number>):
       }
       cc=1.17-pow(cc/P_causIter,P_causCurva); hgt=pow(abs(cc),P_causContraste); K=vec2(hgt,.0); rid=hgt; }`;
   const iso = `
-    { vec4 ic=sxe_iso(sc,t*P_animPatron/.6,max(px*P_escala*3.,.003),pb,vec4(P_isoCiclo,P_isoAgujero,P_isoEsfera,P_isoAltura),vec4(P_isoPixeles,P_isoActividad,P_isoBrillo,P_isoReflejo),P_isoCaras); ownCol=ic.rgb; hgt=dot(ic.rgb,vec3(.3,.5,.2)); K=vec2(hgt,0.); }`;
-  const pattern = patron === 1 ? fbm + voronoi + ripples : patron === 2 ? fbm + ripples : patron === 3 ? subdiv : patron === 4 ? bands : patron === 5 ? caustics + ripples : patron === 6 ? iso : ripples;
+    { vec4 ic=sxe_iso(sc,t*P_animPatron/.6,max(px*P_escala*3.,.003),pb,vec4(P_isoCiclo,P_isoAgujero,P_isoEsfera,P_isoAltura),vec4(P_isoPixeles,P_isoActividad,P_isoBrillo,P_isoReflejo),P_isoCaras); ownCol=ic.rgb; hasOwn=true; hgt=dot(ic.rgb,vec3(.3,.5,.2)); K=vec2(hgt,0.); }`;
+  // fifth batch: screen patterns that write their own colour (every constant is a parameter)
+  const tP = 't*P_animPatron/.6';
+  const own = (code: string) => `
+    { ${code}
+      hasOwn=true; hgt=clamp(dot(max(ownCol,0.),vec3(.3,.5,.2)),0.,2.); K=vec2(hgt,0.); rid=hgt; }`;
+  const lum = (v: string) => `dot(max(${v},0.),vec3(.33))`;
+  const newPatterns: Record<number, string> = {
+    7: own(`vec3 cc=sxe_craters(sc,${tP},vec4(P_craCapas,P_craSepCerca,P_craSepLejos,P_craFilas),vec4(P_craTamCerca,P_craTamLejos,P_craTerra,P_craDeriva),vec4(P_craRadio,P_craRadioVar,P_craAnillo,P_craLlama),vec4(P_craHalo,P_craLatido,P_craRuido,0.),vec4(P_craCurvas,P_craLinea,P_craLuzGiro,P_craLuzLlama),pa,pb,pc,P_tintePatron);
+      ownCol=cc/(1.+cc*P_craTono);`),
+    8: own(`vec3 oc=sxe_oil(sc,${tP},vec4(P_aceOct,P_aceEscalaIni,P_aceGanancia,P_aceCrec),vec4(P_aceGiro,P_aceDerivaGiro,P_aceDerivaCrec,P_acePot),vec2(P_aceContraste,P_aceVel),mix(vec3(.3,.8,1.2),sx_pal(pa,pb,pc,.75)*1.3,P_tintePatron));
+      ownCol=mix(oc,1.-exp(-oc),P_aceSuave);`),
+    9: own(`vec3 wc=sxe_whirl(sc*P_remEscala,${tP}*P_remVel,vec4(P_remIter,P_remPaso,P_remOnda,P_remEmpuje),vec4(P_remExpansion,P_remGiro,P_remBrillo,0.));
+      ownCol=mix(wc,sx_pal(pa,pb,pc,${lum('wc')}*P_variedad+P_tono)*${lum('wc')}*1.5,P_tintePatron);`),
+    10: own(`ownCol=sxe_orbs(sc,${tP},vec4(P_orbN,P_orbTam,P_orbVida,P_orbFase),vec4(P_orbAncho,P_orbAlto,P_orbCaida,P_orbDesfase),pa,pb,pc,P_tintePatron)*mix(vec3(1.),vec3(.4,1.,1.),P_orbFiltro);`),
+    11: own(`vec3 kc=sxe_k4(sc,${tP}*P_k4Vel,vec4(P_k4Iter,P_k4Capa,P_k4Zoom,P_k4Escala),vec4(P_k4A,P_k4B,P_k4C,P_k4Osc))*P_k4Brillo;
+      ownCol=mix(kc,sx_pal(pa,pb,pc,${lum('kc')}*.3*P_variedad+P_tono)*${lum('kc')},P_tintePatron);`),
+    12: own(`vec2 kf2=sxe_kfield(sc,${tP},vec4(P_kfIter,P_kfFuerza,P_kfPeso,P_kfVel),vec4(P_kfX,P_kfY,P_kfZ,P_kfDiv),vec2(P_kfBrillo,P_kfCorte)); float kv=kf2.x;
+      ownCol=max(mix(vec3(kv*.1,kv*kv*.2,kv*kv*kv*.79-.3),sx_pal(pa,pb,pc,kv*.25*P_variedad+P_tono)*min(kv*.3,1.5),P_tintePatron),0.);`),
+    13: own(`vec2 U4=sc*P_m4Zoom; vec4 A4=vec4(P_m4Iter,P_m4Giro,P_m4Torsion,0.), B4=vec4(P_m4A,P_m4B,P_m4C,0.), C4=vec4(P_m4Capas,P_m4Sep,P_m4Dist,P_m4Caida);
+      float tm4=${tP};
+      vec3 mc=pow(sxe_m4(U4,tm4,A4,B4,C4),vec3(P_m4Gamma));
+      if(P_m4Suavizado>.5&&length(mc)>.01){
+        float e3=px*.8/3.*P_escala*P_m4Zoom;
+        for(int k=0;k<9;k++){ if(k==4) continue; mc+=pow(sxe_m4(U4+vec2(float(k-k/3*3-1),float(k/3-1))*e3,tm4,A4,B4,C4),vec3(P_m4Gamma)); }
+        mc/=9.;
+      }
+      ownCol=mix(mc,sx_pal(pa,pb,pc,${lum('mc')}*P_variedad+P_tono)*length(mc)*.8,P_tintePatron);`),
+    14: own(`ownCol=sxe_focus(sc,${tP},vec4(P_fcOct,P_fcZoom,P_fcGiro,P_fcBajo),vec4(P_fcVel,P_fcAncho,P_fcFoco1,P_fcFoco2),pa,pb,pc,P_tintePatron);`),
+    16: own(`ownCol=pow(max(sxk_cairoCol(sc+vec2(.7071)*t*P_caiVel/16.,u,${tP},px*.8*P_escala,vec4(P_caiEscala,P_caiSesgo,P_caiPivote,P_caiRuedas),vec4(P_caiRueda,P_caiPeriodo,P_caiSuave,0.),vec4(P_caiRelieve,P_caiLuz,P_caiLineas,P_caiAmbiente),vec4(P_caiTonos,P_caiTono,0.,0.),pa,pb,pc,P_tintePatron),0.),vec3(1./2.2));`),
+    17: own(`ownCol=sxk_blocks(sc+vec2(.8660254,.5)*t*P_bloVel*P_bloEscala/3.,${tP},px*.8*P_escala,vec4(P_bloEscala,P_bloGiro,P_bloMenor,P_bloMayor),vec4(P_bloColor,P_bloLapiz,P_bloAristas,P_bloSombra),vec4(P_bloLatido,0.,0.,0.),pa,pb,pc,P_tintePatron);`),
+    15: own(`ownCol=sxe_ringLight(sc,${tP},vec4(P_anRadio,P_anVar,P_anRuido,P_anRuidoVel),vec4(P_anVaiven,P_anLuz,P_anPuntoVel,P_anColorGiro),pa,pb,pc,P_tintePatron);`),
+  };
+  const pattern = newPatterns[patron] ? newPatterns[patron] : patron === 1 ? fbm + voronoi + ripples : patron === 2 ? fbm + ripples : patron === 3 ? subdiv : patron === 4 ? bands : patron === 5 ? caustics + ripples : patron === 6 ? iso : ripples;
 
   /* colour index → albedo */
   const albedo = patron === 3
@@ -524,7 +839,7 @@ function generate(name: string, prog: EscenaProgram, M: Record<string, number>):
     ab=mix(ab,vec3(1.),P_blanco); float edgeGlow=0.;`;
 
   /* the surface module (used by the solid tracer) */
-  const surfaceDecls = `vec2 sc=vec2(0.), grad=vec2(0.), K=vec2(.5), qn=vec2(0.); float hgt=.5, edge=9., edgeU=9., edgeV=9., edgeScale=1., rid=0., ang=0., aK=0.; vec3 ownCol=vec3(-1.);`;
+  const surfaceDecls = `vec2 sc=vec2(0.), grad=vec2(0.), K=vec2(.5), qn=vec2(0.); float hgt=.5, edge=9., edgeU=9., edgeV=9., edgeScale=1., rid=0., ang=0., aK=0.; vec3 ownCol=vec3(0.); bool hasOwn=false;`;
   const surfaceBase = `
     ${surfaceDecls}
     ${coordCode}
@@ -532,7 +847,7 @@ function generate(name: string, prog: EscenaProgram, M: Record<string, number>):
     ${coords === 1 ? warp : ''}
     ${pattern}
     ${albedo}
-    if(ownCol.x>=0.) ab=ownCol;`;
+    if(hasOwn) ab=ownCol;`;
   const studio = `
     // lighting: a real 3D light with soft shadows, plus a tangent-space bump read against the environment
     ${lightAt}
@@ -626,6 +941,10 @@ function generate(name: string, prog: EscenaProgram, M: Record<string, number>):
   const lighting = acabado === 1 ? classic : acabado === 2 ? hotGlass : acabado === 3 ? stepAO : studio;
 
   /* tracers */
+  // the screen camera: turn, a zoom that breathes, a lens bend, a drifting pan and a fixed offset
+  const screenSU = `vec2 su=mat2(cos(P_panGiro),-sin(P_panGiro),sin(P_panGiro),cos(P_panGiro))*u*(1.+P_panZoom*sin(t*.3));
+  su-=su*pow(length(su),2.5-sin(t*.3)*.5)*P_panDistorsion+vec2(t*P_panVel,cos(t*P_panVel)*P_panOnda);
+  su+=vec2(P_panX,P_panY);`;
   const fog = `vec3 fogC(float Zf,float t,vec3 pa,vec3 pb,float anim){ return mix(pa,pb,.5+.5*sin(Zf*.08+t*.15)*anim)*(1.-.4*anim+.4*anim*sin(Zf*.3-t)); }`;
   let trace: string;
   if (trazado === 0) trace = `
@@ -649,8 +968,8 @@ function generate(name: string, prog: EscenaProgram, M: Record<string, number>):
     ${surfaceBase}
     ${lighting}
     col=mix(fogC(Zabs,t,pa,pb,P_nieblaAnim),col,exp(-tt*P_niebla));
-    alpha=1.;
-  } else if(tF<1e8){ col=floorCol; alpha=1.; tt=tF; }
+    alpha=1.; sx_D=min(sx_D,tt);
+  } else if(tF<1e8){ col=floorCol; alpha=1.; tt=tF; sx_D=min(sx_D,tt); }
   else { col=fogC(Zabs,t,pa,pb,P_nieblaAnim)*step(.001,P_niebla); }
   float UU=max(1./max(tt,1e-3)-.04,0.);
   col+=mix(pc,vec3(1.),.5)*(.5*exp(-UU*9.)+1.5*exp(-UU*40.))*(.8+.2*sin(t*3.))*P_resplandor*${camara === 1 ? '1.' : 'step(.5,P_fondo)'};
@@ -716,12 +1035,10 @@ function generate(name: string, prog: EscenaProgram, M: Record<string, number>):
   float alpha=mix(smoothstep(.08,.38,cd),1.,step(.5,P_fondo)*0.);
   h.n=col*alpha; h.cov=alpha;`;
   else if (trazado === 4) trace = `
-  // the screen camera: turn, a zoom that breathes, a lens bend and a drifting pan
-  vec2 su=mat2(cos(P_panGiro),-sin(P_panGiro),sin(P_panGiro),cos(P_panGiro))*u*(1.+P_panZoom*sin(t*.3));
-  su-=su*pow(length(su),2.5-sin(t*.3)*.5)*P_panDistorsion+vec2(t*P_panVel,cos(t*P_panVel)*P_panOnda);
+  ${screenSU}
   vec3 pos=vec3(su,0.); float tt=1., Zabs=0., trapv=${TR}(pos,t); vec3 nrm=vec3(0.,0.,-1.);
   ${surfaceBase}
-  vec3 col=ab;
+  vec3 col=ab; patCol=ab;
   if(P_relieve>0.&&length(grad)>0.){ vec3 nt=normalize(vec3(-grad*P_relieve,1.)); col*=.75+.35*max(dot(nt,normalize(vec3(-.4,.5,.8))),0.); }
   h.n=col; h.cov=1.;`;
   else if (trazado === 5) trace = `
@@ -777,6 +1094,219 @@ function generate(name: string, prog: EscenaProgram, M: Record<string, number>):
   }
   col+=(glow0+fre1*glow0)/max(gE,3e-4);
   h.n=col; h.cov=1.;`;
+  else if (trazado === 6) trace = `
+  // Star Nest (Kali): a volume of kaliset orbits read at fixed steps. The screen pattern can displace
+  // its origin and its fold, modulate it with Kali's field, tint it; the geometry can gather it
+  ${screenSU}
+  vec3 pos=vec3(su,0.); float tt=1., Zabs=0., trapv=0.; vec3 nrm=vec3(0.,0.,-1.);
+  ${patron === 0 ? 'vec3 ab=vec3(1.);' : surfaceBase}
+  patCol=ab;
+  vec2 kf=vec2(1.,P_snInicio);
+  if(P_snCampo>0.||P_snInicioCampo>0.){
+    vec2 kk=sxe_kfield(u*2.,t,vec4(P_kfIter,P_kfFuerza,P_kfPeso,P_kfVel),vec4(P_kfX,P_kfY,P_kfZ,P_kfDiv),vec2(P_kfBrillo,P_kfCorte));
+    kf=vec2(mix(1.,kk.x,P_snCampo),mix(P_snInicio,kk.y,P_snInicioCampo));
+  }
+  vec3 dir=sxe_rotY(P_yaw+P_giro*t)*sxe_rotX(P_pitch)*vec3(u*.5625*P_snZoom,P_snDirZ);
+  vec3 from=vec3(P_snX,P_snY,P_snZ)+vec3(2.,1.,-2.)*t*P_snVel;
+  if(P_snSectores>.5){ float qa=floor(atan(from.x,from.y)*P_snSectores+.5)/P_snSectores; from.xy=from.xy*mat2(cos(qa),-sin(qa),sin(qa),cos(qa))*P_snSectorEscala; }
+  if(P_snOnda>0.){ vec2 cp=2.*u*vec2(.5625,1.); float cl=max(length(cp),1e-4); from.xy+=cp/cl*cos(cl*P_snOndaFrec-t*P_snOndaVel)*P_snOnda; }
+  from+=ab*P_snDesplaza;
+  float sN=kf.y, fade=1.; vec3 vN=vec3(0.);
+  float rr=t*P_snGiro; mat2 Rm=mat2(cos(rr),sin(rr),-sin(rr),cos(rr));
+  for(int ir=0;ir<40;ir++){
+    if(float(ir)>=P_snPasos) break;
+    vec3 q0=from+sN*dir*.5;
+    vec3 p3=abs(vec3(P_snTesela)-mod(q0,vec3(P_snTesela*2.)))+ab*P_snPliegueDesplaza;
+    float pl=0., aN=0.;
+    for(int i=0;i<30;i++){
+      if(float(i)>=P_snIter) break;
+      p3=abs(p3)/max(dot(p3,p3),1e-6)-P_snPliegue;
+      p3.xy*=Rm;
+      float lp=length(p3); aN+=abs(lp-pl); pl=lp;
+    }
+    float dm=max(0.,P_snMateria-aN*aN*.001);
+    aN*=aN*aN;
+    if(P_snCenir>0.) aN*=exp(-max(${F}(q0,t),0.)*P_snCenir);
+    if(ir>6) fade*=P_snCorte-dm*kf.x;
+    vN+=fade;
+    vN+=mix(vec3(sN,sN*sN*kf.x,sN*sN*sN*sN),sx_pal(pa,pb,pc,sN*P_variedad+P_tono)*sN*sN*2.,P_snPaleta)*aN*P_snBrillo*fade;
+    fade*=P_snDesvanecer;
+    sN+=P_snPaso;
+  }
+  vN=mix(vec3(length(vN)),vN,P_snSaturacion);
+  vec3 col=vN*P_snExposicion*kf.x*mix(vec3(1.),ab,P_snPatronMult);
+  h.n=col; h.cov=1.;`;
+  else if (trazado === 7) trace = `
+  // fractal glow: the ray never stops and adds light ∝ 1/d; the space can repeat, and the screen (with
+  // its ripple) can bend the fractal's cross-section
+  vec2 suv=sxe_onda(u,t,vec4(P_ondaAmp,P_ondaFrec,P_ondaVel,P_ondaVaiven),P_ondaY); suv.y*=1.77778;
+  vec3 O=vec3(0.); float g2=0., e=1.;
+  for(int k=0;k<200;k++){
+    if(float(k)>=P_pasos) break;
+    vec3 q=ro+rd*g2;
+    if(P_gloRepetir>0.) q=mod(q-P_gloRepetir,P_gloRepetir*2.)-P_gloRepetir;
+    q.xy*=mix(vec2(1.),suv,P_gloPantalla);
+    e=max(abs(${F}(q,t)),P_gloMin);
+    g2+=e*P_paso;
+    vec3 Hc=mix(cos((g2*P_gloRitmo+P_tono)*6.3+vec3(20.,43.,21.))*1.5+.5,sx_pal(pa,pb,pc,g2*P_gloRitmo*P_variedad+P_tono)*1.5,P_gloPaleta);
+    O+=mix(vec3(1.),Hc,P_gloSat)/e/P_gloDiv;
+    if(g2>P_alcance) break;
+  }
+  h.n=O; h.cov=1.;`;
+  else if (trazado === 8) trace = `
+  // extruded relief (after Shane): a 2D drawing raised over a coloured floor, seen by a camera gliding over it
+  vec4 RA=vec4(P_relTam,P_relLinea,P_relPunto,P_relAnillo), RB=vec4(P_relCurva,P_relPuntosAnillo,P_relPuntosArco,P_relDetalle), RH=vec4(P_relAltoLinea,P_relAltoPunto,0.,0.);
+  vec4 CA=vec4(${relGrabado === 1 ? 'P_caiEscala,P_caiSesgo,P_caiPivote,P_caiRuedas' : '.5,1.,1.,.5'}), CB=vec4(${relGrabado === 1 ? 'P_caiRueda,P_caiPeriodo,P_caiSuave' : '.07,8.,.008'},0.);
+  float gm=${g(relGrabado)};
+  vec4 ob, gv, ob2, gv2;
+#define SXR(P) sxk_reliefMap(P,t,gm,RA,RB,RH,CA,CB,ob2,gv2)
+  vec2 uv=u*(.95+dot(u,u)*P_relLente);
+  float rb=P_relRumbo*.0174533;
+  vec3 lk=vec3(cos(rb),0.,sin(rb))*t*P_relVel+vec3(0.,0.,-.02);
+  vec3 ro2=lk+vec3(0.,P_relAltura,-P_relRetroceso);
+  vec3 lp=ro2+vec3(.75,0.,1.5);
+  vec3 kd=normalize(lk-ro2), kr=normalize(cross(vec3(0.,0.,1.),kd)), ku=cross(kd,kr);
+  vec3 rd2=normalize(kr*uv.x+ku*uv.y+kd/P_relFOV);
+  float top=max(RH.x,RH.y)+.02;
+  float T=rd2.y<0.?max((top-ro2.y)/rd2.y,0.):0., dd=1.;
+  for(int i=0;i<80;i++){
+    dd=sxk_reliefMap(ro2+rd2*T,t,gm,RA,RB,RH,CA,CB,ob,gv);
+    if(abs(dd)<.001||T>20.) break;
+    T+=dd*.9;
+  }
+  T=min(T,20.);
+  int oid=0; float md=1e5;
+  for(int i=0;i<4;i++){ if(ob[i]<md){ md=ob[i]; oid=i; } }
+  vec3 col=vec3(0.);
+  if(T<20.){
+    vec3 sp=ro2+rd2*T;
+    vec2 ek=vec2(.001,0.);
+    vec3 sn=normalize(vec3(SXR(sp+ek.xyy)-SXR(sp-ek.xyy),SXR(sp+ek.yxy)-SXR(sp-ek.yxy),SXR(sp+ek.yyx)-SXR(sp-ek.yyx)));
+    vec3 ld=lp-sp; float lDist=max(length(ld),.001); ld/=lDist;
+    float sh=1.;
+    { vec3 r0=sp+sn*.0015+ld*sxk_h31(sp+ld+sn)*.005; float lD=ld.y>0.?(top-r0.y)/ld.y:lDist, st=0.;
+      for(int i=0;i<48;i++){ float d=SXR(r0+ld*st); sh=min(sh,P_relSombra*d/max(st,1e-4)); if(d<0.||st>lD) break; st+=clamp(d,.005,.25); }
+      sh=max(sh,0.); }
+    float sca=2., occ=0.;
+    for(int i=0;i<5;i++){ float hr=float(i+1)*.03; occ+=(hr-SXR(sp+sn*hr))*sca; sca*=.75; }
+    float ao=clamp(1.-occ,0.,1.);
+    vec3 e3=vec3(2./450.,0.,0.); float cv=-SXR(sp)*6., sg=1.;
+    for(int i=0;i<6;i++){ cv+=SXR(sp+sg*e3); sg=-sg; if(i%2==1) e3=e3.zxy; }
+    float crv=clamp(cv/e3.x/e3.x/16.,-1.,1.)*.5+.5;
+    float atten=1./(1.+lDist*.05);
+    vec3 tc;
+    if(oid>=1){
+      tc=oid==1?vec3(.14,.07,.025):vec3(.2,.12,.04);
+      tc=mix(tc,mix(tc.zyx,vec3(dot(tc,vec3(.299,.587,.114))),.75),P_relCromo);
+      tc=mix(tc,sx_pal(pa,pb,pc,.75+float(oid)*.1)*(oid==1?.18:.26),P_relPaleta);
+    } else {
+      float rnd=sxk_h21(gv.yz+.11);
+      tc=.5+.45*cos(6.2831853*rnd/12.+vec3(1.5,2.,0.)+.5);
+      tc=mix(tc*.7,tc.zyx*.7,(uv.y+.7)*.7);
+      tc=mix(tc,sx_pal(pa,pb,pc,rnd*.5+(uv.y+.7)*.3)*.7,P_relPaleta);
+      tc=mix(tc,vec3(.065,.08,.1),P_relCromo);
+    }
+    float bac=clamp(dot(sn,-normalize(vec3(ld.x,0.,ld.z))),0.,1.);
+    tc+=tc*vec3(1.,.3,.1)*bac*P_relRetro;
+    float amb=length(sin(sn*2.)*.5+.5)/1.7320508*smoothstep(-1.,1.,sn.y);
+    float type=oid>=1?.8:.2, fresRef=oid>=1?.75:.5;
+    vec3 hv=normalize(ld-rd2);
+    float nl=clamp(dot(sn,ld),0.,1.), nr=clamp(dot(sn,-rd2),0.,1.), nh=clamp(dot(sn,hv),0.,1.), vh=clamp(dot(-rd2,hv),0.,1.);
+    vec3 f0=mix(vec3(.16*fresRef*fresRef),tc,type);
+    vec3 FS=f0+(1.-f0)*pow(1.-vh,5.);
+    col=tc*(sxk_diff(FS,nl,type)*sh+sxk_spec(FS,nh,nr,nl,P_relRugoso)*sh+amb*(sh*.5+.5));
+    col*=crv+.2;
+    col*=ao*atten;
+    vec3 rTx=sxk_env(reflect(rd2,sn)); rTx*=rTx;
+    col=col+col*pow(nh,5.)*rTx*(oid>=1?P_relReflejo:.5);
+  }
+#undef SXR
+  col=mix(col,vec3(0.),smoothstep(0.,.99,T/20.));
+  sx_D=min(sx_D,T);
+  h.n=col; h.cov=1.;`;
+  else if (trazado === 9) trace = `
+  // enamel (after Shane): a netted sphere of enamel and platinum before a framed gyroid wall
+  vec4 EW=vec4(P_esmMuroZ,P_esmGiroide,P_esmMarco,P_esmVaiven), EN=vec4(P_esmBola,P_esmRedFrec,P_esmRedVel,P_esmRedAncho), ER=vec4(P_esmRedUmbral,P_esmCapa,P_esmGiroXY,P_esmGiroYZ);
+  vec3 eo, eo2;
+#define SXE(P) sxk_enamelMap(P,t,EW,EN,ER,P_esmForma,P_esmForma>.5?${F}(sxk_objRot(P,t,ER),t):0.,eo2)
+  vec3 ro2=vec3(0.,0.,-P_esmDist), rd2=normalize(vec3(u,P_esmFocal)), lp=ro2+vec3(1.,3.,-1.);
+  float T=0., dd=1.;
+  for(int i=0;i<128;i++){ dd=SXE(ro2+rd2*T); if(abs(dd)<.001||T>20.) break; T+=dd*.8; }
+  T=min(T,20.); eo=eo2;
+  int oid=1; float md=eo.x; if(eo.y<md){ md=eo.y; oid=2; } if(eo.z<md){ md=eo.z; oid=3; }
+  vec3 col=mix(vec3(.8,.6,1.),vec3(.1,.3,.6),clamp(rd2.y*2.,0.,1.));
+  if(T<20.){
+    vec3 pq=ro2+rd2*T;
+    vec2 ek=vec2(.001,0.);
+    vec3 n=normalize(vec3(SXE(pq+ek.xyy)-SXE(pq-ek.xyy),SXE(pq+ek.yxy)-SXE(pq-ek.yxy),SXE(pq+ek.yyx)-SXE(pq-ek.yyx)));
+    vec3 an=abs(n.x)<.99?vec3(1.,0.,0.):vec3(0.,1.,0.);
+    vec3 t1=normalize(cross(an,n)), t2=cross(n,t1);
+    float spr=2./450., cv=-SXE(pq)*4.;
+    for(int i=0;i<4;i++){ if(i==2) t1=t2; cv+=SXE(pq+t1*spr); spr=-spr; }
+    float crv=clamp(cv/spr/spr/16.+.5,0.,1.);
+    vec3 ld=lp-pq; float lDist=length(ld); ld/=lDist;
+    float atten=1./(1.+lDist*.05);
+    vec3 mc=oid==1?vec3(.5,.05,.07):mix(vec3(.22,.2,.18),vec3(.35,.22,.14),P_esmOro);
+    float nY=smoothstep(.2,.7,n.y), gloss=mix(32.,128.,nY);
+    mc=mix(mc,mc*4.,nY*.6);
+    if(oid==1) mc=mix(mc.xzy,mc.zxy,(-u.y+.5)*.5)*1.25; else mc*=.25;
+    vec3 svm=mc;
+    float sch=P_esmEsmalte;
+    if(oid==1){
+      if(sch<.5){ svm=svm.xzy; mc=mc.xzy; }
+      else if(sch<1.5){ svm=svm.zyx; svm*=svm*3.; mc=mc.zyx; }
+      else { svm=svm.yxz; svm*=svm*2.; mc=mc.yxz*.8+.02; }
+      vec3 pal=sx_pal(pa,pb,pc,.5-u.y*.4);
+      mc=mix(mc,pal*.35,P_esmPaleta); svm=mix(svm,pal*pal*.4,P_esmPaleta);
+    }
+    vec3 txP=pq, txN=n;
+    mat2 mR=sxk_rot(P_esmVaiven*sin(t/4.));
+    vec3 tmp=pq; tmp.xz*=mR;
+    if(tmp.z<P_esmMuroZ*.5){
+      txP=sxk_objRot(txP,t,ER); txN=sxk_objRot(txN,t,ER);
+      if((P_esmOro<.5||oid==1)&&sch<.5&&P_esmPaleta<.5) mc=mc.xxy*.7;
+    } else { txP.xz*=mR; txN.xz*=mR; }
+    vec3 tx=sxk_tex3(txP*P_esmTex,txN);
+    mc*=tx*4.;
+    float sh=1.;
+    { vec3 r0=pq+n*.0015+ld*sxk_h31(pq+ld+n)*.05; float st=0.;
+      for(int i=0;i<64;i++){ float d=SXE(r0+ld*st); sh=min(sh,24.*d/max(st,1e-4)); if(d<0.||st>lDist) break; st+=clamp(d,.005,.15); }
+      sh=max(sh,0.); }
+    float sca=2., occ=0.;
+    for(int i=0;i<5;i++){ float hr=float(i+1)*.025; occ+=(hr-SXE(pq+n*hr))*sca; sca*=.7; }
+    float ao=clamp(1.-occ,0.,1.);
+    float type=oid<=1?.1:1., rough=dot(tx,vec3(.299,.587,.114)), fresRef=rough*4.;
+    if(type>.5){ rough*=2.; fresRef*=2.; } else { rough*=.2; fresRef=min(fresRef*2.,1.); }
+    float amb=pow(length(sin(n*2.)*.5+.5),2.);
+    vec3 hv=normalize(ld-rd2);
+    float nl=clamp(dot(n,ld),0.,1.), nr=clamp(dot(n,-rd2),0.,1.), nh=clamp(dot(n,hv),0.,1.), vh=clamp(dot(-rd2,hv),0.,1.);
+    vec3 f0=mix(vec3(.16*fresRef*fresRef),mc,type);
+    vec3 FS=f0+(1.-f0)*pow(1.-vh,5.);
+    vec3 spec=sxk_spec(FS,nh,nr,nl,rough), dif=sxk_diff(FS,nl,type);
+    vec3 sunCol=vec3(1.,.97,.92)*1.5;
+    float sss=0.;
+    if(oid==1){
+      vec3 so=pq-n*.005, sp2=so; float oc=0.;
+      for(int i=0;i<16;i++){
+        vec3 dir=normalize(-n+(sxk_h33(so+vec3(float(i)))-.5)*.25); dir*=sign(dot(dir,-n));
+        float mm=-SXE(sp2); if(mm<0.) break;
+        sp2+=dir*.05; oc+=mm/4.;
+      }
+      sss=smoothstep(0.,1.,1.-oc);
+    }
+    col=mc*(dif*sh+amb*(sh*.5+.5))+spec*sh;
+    col+=col*pow(clamp(1.+dot(n,rd2),0.,1.),2.)*sunCol*.7;
+    if(oid==1) col+=sunCol*svm*sss*vec3(1.,.3,.1)*(1.-dif)*4.8*P_esmSSS;
+    col*=ao;
+    vec3 refTx=sxk_env(reflect(rd2,n)); refTx*=refTx;
+    col=col+col*pow(nh,gloss/2.)*refTx*(oid<=1?8.:64.)*ao;
+    col*=crv*1.1+.2;
+    col*=atten;
+  }
+#undef SXE
+  col=mix(col,vec3(0.),smoothstep(.2,.9,T/20.));
+  sx_D=min(sx_D,T);
+  h.n=col; h.cov=1.;`;
   else trace = `
   vec3 col=vec3(0.); float alpha=0.;
   if(tF<1e8){ col=floorCol; alpha=1.; }
@@ -829,20 +1359,30 @@ function generate(name: string, prog: EscenaProgram, M: Record<string, number>):
   }
   h.n=col*alpha; h.cov=alpha;`;
 
+  /* the happy star on top: added, or multiplying what is below (optionally tinted by the pattern) */
+  const star = estrellaModo === 0 ? '' : `
+  { vec2 eu=sxe_onda(u,t,vec4(P_ondaAmp,P_ondaFrec,P_ondaVel,P_ondaVaiven),P_ondaY);
+    eu.y*=P_estrellaAspecto;
+    eu*=P_estrellaEscala*(1.+P_estrellaPulso*cos(t*P_estrellaPulsoFrec));
+    float S=sxe_star(eu,sin(t*P_estrellaFrec)*P_estrellaLatido+1.)*P_estrella;
+    vec3 sc3=mix(vec3(P_estR,P_estG,P_estB),pc,P_estrellaPaleta)*S*mix(vec3(1.),patCol,P_estrellaPatron);
+    ${estrellaModo === 1 ? 'h.n+=sc3; h.cov=max(h.cov,clamp(max(sc3.r,max(sc3.g,sc3.b)),0.,1.));' : 'h.n*=sc3;'}
+  }`;
   const envCall = `,${g(entorno)},pa,pb,pc,t)`;
   trace = trace.split(envCall).join(`,${g(entorno)},pa,pb,pc,t,P_entornoGiro,P_entornoTinte)`).split('sxe_env(').join('sxe_envX(');
   return `${parts.join('\n')}
 ${fog}
 Hit ${name}(vec2 p,float i,float t,float px,${args},vec3 pa,vec3 pb,vec3 pc){
+  ${unusedConsts}
   Hit h; h.dc=0.; h.w=.01; h.v=0.; h.t=0.; h.m=1.; h.sd=-1.; h.g=vec2(0.,1.); h.n=vec3(0.); h.cov=0.;
   vec2 u=p;
   vec3 ro=vec3(0.), rd=vec3(0.,0.,1.), cf=vec3(0.,0.,1.), cr=vec3(1.,0.,0.), cu=vec3(0.,1.,0.);
   float Q=0.;
   ${camera}
-  float tF=1e9; vec3 floorCol=vec3(0.);
+  float tF=1e9; vec3 floorCol=vec3(0.); vec3 patCol=vec3(1.);
   ${floor}
   ${trace}
-  ${fixedCam ? '' : ''}
+  ${star}
   return h;
 }`.replace(/fogC\(/g, `${name}_fog(`).replace('vec3 fogC(', `vec3 ${name}_fog(`);
 }
@@ -911,6 +1451,7 @@ export const ESCENA_PROGRAMS: Record<string, EscenaProgram> = {
     forma: { op: 'sdf.truchet3d', p: { escala: 1, grosor: 0.1, potencia: 8, semilla: 0 } },
   },
   anillos: { forma: { op: 'sdf.anillos', p: {} } },
+  pliegueorden: { forma: { op: 'sdf.pliegueOrden', p: { iteraciones: 8, pliegue: 0.3, escala: 1.2, escalaOnda: 0.1, escalaVel: 0.234, ox: 5, oxOnda: 3, oxVel: 0.3, oy: 40, oz: 7, ozOnda: 5, ozVel: 0.5, s0: 3, medida: 'líneas' } } },
   reticula: {
     forma: { op: 'dom.plieguePlano', p: { eje: 'y', a: 2.2, c: 2.5 }, k: [{ op: 'dom.cruzAsin', p: { a: 0.5, b: 0.7, amplitud: 0.25 }, k: [{ op: 'sdf.barras', p: { periodo: 1, radio: 0.01 } }] }] },
     camino: { op: 'camino.seno', p: { ax: 0, fx: 0.25, ay: -1.8, fy: 0.25, a2: 0, deriva: 0 } },

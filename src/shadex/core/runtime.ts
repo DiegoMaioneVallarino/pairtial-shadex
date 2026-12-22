@@ -4,6 +4,7 @@
  */
 import type { Scene } from './ir';
 import { compile, structureKey, type Compiled } from './compiler';
+import { PostFX, postOn } from './post';
 
 const VERT = `#version 300 es
 in vec2 a;void main(){gl_Position=vec4(a,0.,1.);}`;
@@ -30,6 +31,7 @@ export class ShadexRenderer {
   private uRes: WebGLUniformLocation | null = null;
   private vao: WebGLVertexArrayObject | null;
   lastError: string | null = null;
+  private post: PostFX | null = null;
 
   constructor(readonly canvas: HTMLCanvasElement) {
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
@@ -96,7 +98,20 @@ export class ShadexRenderer {
   draw(scene: Scene, time: number) {
     const gl = this.gl;
     if (!this.program || !this.compiled) return;
-    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+    const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+    // depth of field and bloom: the frame goes through a second pass
+    if (postOn(scene.finish)) {
+      this.post ??= new PostFX(gl, this.vao);
+      this.post.run(w, h, scene.finish, time, () => this.drawScene(scene, time, w, h));
+      return;
+    }
+    gl.viewport(0, 0, w, h);
+    this.drawScene(scene, time, w, h);
+  }
+
+  private drawScene(scene: Scene, time: number, w: number, h: number) {
+    const gl = this.gl;
+    if (!this.compiled) return;
     gl.useProgram(this.program);
     for (const u of this.compiled.uniforms) {
       const v = u.get(scene);
@@ -106,13 +121,14 @@ export class ShadexRenderer {
     if (this.locPk) gl.uniform4fv(this.locPk, this.pk);
     if (this.locPc) gl.uniform3fv(this.locPc, this.pc);
     gl.uniform1f(this.uTime, time);
-    gl.uniform3f(this.uRes, gl.drawingBufferWidth, gl.drawingBufferHeight, 1);
+    gl.uniform3f(this.uRes, w, h, 1);
     gl.bindVertexArray(this.vao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindVertexArray(null);
   }
 
   dispose() {
+    this.post?.dispose();
     if (this.program) this.gl.deleteProgram(this.program);
     this.gl.deleteVertexArray(this.vao);
   }

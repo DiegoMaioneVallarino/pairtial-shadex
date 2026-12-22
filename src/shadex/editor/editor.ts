@@ -11,7 +11,7 @@ import { toEmbed, toJSON, toShadertoy, encodeScene, decodeScene, validateScene }
 import { generate, mutate, cross, breed, setTaste, newSeed, rng, randomInfluence, ARCHETYPES, sceneFingerprint, noveltyOf, sigBits, escenaScene, type Archetype } from '../core/generate';
 import { parseProgram, randomProgram, mutateProgram, nudgeProgram, describeProgram, countNodes, buildField, DEFAULT_PROGRAM, type ProgNode } from '../engine/program';
 import { getOp } from '../engine/registry';
-import { parseEscena, describeEscena, DEFAULT_ESCENA } from '../core/escena';
+import { parseEscena, describeEscena, DEFAULT_ESCENA, escenaGroupUsed } from '../core/escena';
 import { ESCENA_PRESETS } from '../core/escenaPresets';
 import { emptyTaste, learn, topTraits, traitLabel, fingerprint, novelty, type Taste } from '../core/taste';
 import { applyQuality, sceneCost, COST_BUDGET, TIERS, TIER_LABEL, type Tier } from '../core/quality';
@@ -914,12 +914,7 @@ export class ShadexEditor {
       let group: string | undefined;
       // a programmable scene shows each group of controls only while its module is in use
       if (defs === SHAPES.escena.params) {
-        const m = (k: string) => Math.round(bag[k] ?? defs.find(d => d.key === k)?.default ?? 0);
-        const tr = m('trazado'), use: Record<string, boolean> = {
-          'Cubos isométricos': m('patron') === 6, 'Cáusticas': m('patron') === 5, 'Pantalla': tr === 4,
-          'Vidrio': tr === 5 || m('acabado') === 2,
-        };
-        defs = defs.filter(d => !d.group || use[d.group] !== false);
+        defs = defs.filter(d => escenaGroupUsed(d.group, bag));
       }
       for (const d of defs) {
         if (d.group && d.group !== group) { group = d.group; out.push(h('div', { class: 'sx-subhead' }, d.group)); }
@@ -1154,6 +1149,15 @@ export class ShadexEditor {
       this.section('Textura', true, null,
         this.slider({ label: 'Viñeta', min: 0, max: 1, step: 0.01, default: 0.18 }, () => f.vignette, v => { f.vignette = v; }, 'finish.vignette'),
         this.slider({ label: 'Grano', min: 0, max: 1, step: 0.01, default: 0.22 }, () => f.grain, v => { f.grain = v; }, 'finish.grain')),
+      this.section('Post-proceso (segundo pase)', false, null,
+        h('p', { class: 'sx-hintline' }, 'Se dibuja la pieza en una textura y un segundo pase la desenfoca según la distancia y añade resplandor. La distancia la escriben las escenas trazadas (sólido, relieve, esmalte); en el resto solo actúa el desenfoque de los bordes.'),
+        this.slider({ label: 'Profundidad de campo', min: 0, max: 2, step: 0.01, default: 0 }, () => f.dof ?? 0, v => { f.dof = v; }),
+        this.slider({ label: 'Distancia de enfoque', min: 0.05, max: 20, step: 0.01, default: 0.6 }, () => f.focus ?? 0.6, v => { f.focus = v; }),
+        this.slider({ label: 'Zona nítida (círculo de confusión)', min: 0.01, max: 5, step: 0.01, default: 0.3 }, () => f.focusRange ?? 0.3, v => { f.focusRange = v; }),
+        this.slider({ label: 'Desenfoque arriba y abajo', min: 0, max: 2, step: 0.01, default: 1 }, () => f.dofEdges ?? 1, v => { f.dofEdges = v; }),
+        this.slider({ label: 'Resplandor', min: 0, max: 2, step: 0.01, default: 0 }, () => f.bloom ?? 0, v => { f.bloom = v; }),
+        this.slider({ label: 'Umbral del resplandor', min: 0, max: 1, step: 0.01, default: 0.1 }, () => f.bloomThreshold ?? 0.1, v => { f.bloomThreshold = v; }),
+        this.slider({ label: 'Radio del resplandor', min: 0.2, max: 4, step: 0.01, default: 1 }, () => f.bloomRadius ?? 1, v => { f.bloomRadius = v; })),
       this.section('Pieza', true, null,
         this.slider({ label: 'Velocidad general', min: 0, max: 3, step: 0.01, default: 1 }, () => s.speed, v => { s.speed = v; }),
         this.slider({ label: 'Radio de esquinas (px)', min: 0, max: 60, step: 1, default: 22 }, () => s.radius, v => { s.radius = v; this.cardEl.style.borderRadius = `${v}px`; }),

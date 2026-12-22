@@ -3,7 +3,7 @@
  * product of two triangle waves (asin∘sin), and a lattice of thin rods (vertical columns on a grid
  * plus horizontal rods in two directions) — together, the lattice of light of many demoscene shaders.
  */
-import { add, sub, mul, abs, min, length, swz, X, Y, Z, sin, cos, asin, fract, div, vec3, clamp, type E } from '../expr';
+import { add, sub, mul, abs, min, length, swz, X, Y, Z, sin, cos, asin, fract, div, vec3, clamp, mix, step, num, TIME, type E } from '../expr';
 import { defineOp } from '../registry';
 import { nump, selp } from './fields';
 import type { FieldValue } from '../types';
@@ -48,5 +48,32 @@ defineOp({
       return sub(min(length(swz(q, 'xz')), min(length(swz(q, 'zy')), length(swz(q, 'xy')))), r);
     }, 1e3);
   },
+});
+
+defineOp({
+  id: 'sdf.pliegueOrden', label: 'Fractal de pliegues ordenados', family: 'campo',
+  hint: 'Pliega el espacio (d − |p|), ordena sus ejes con tres intercambios y lo reescala restando un desplazamiento que respira: un IFS de cajas y vigas. La distancia se mide a líneas, puntos o planos del espacio plegado; pensado para el brillo fractal (suma 1/d)',
+  inputs: [], output: 'sdf', backends: ['js', 'glsl'], domain: 'espacio', temporal: 'animado', cost: 'medio',
+  params: [nump('iteraciones', 'Iteraciones', 8, 1, 16, 1), nump('pliegue', 'Pliegue (d − |p|)', 0.3, -4, 4), nump('escala', 'Escala por iteración', 1.2, 0.5, 3), nump('escalaOnda', 'Respira la escala', 0.1, 0, 1),
+    nump('escalaVel', 'Ritmo de la escala', 0.234, 0, 4), nump('ox', 'Desplazamiento X', 5, -60, 60), nump('oxOnda', 'Vaivén X', 3, 0, 30), nump('oxVel', 'Ritmo X', 0.3, 0, 4),
+    nump('oy', 'Desplazamiento Y', 40, -60, 60), nump('oz', 'Desplazamiento Z', 7, -60, 60), nump('ozOnda', 'Vaivén Z', 5, 0, 30), nump('ozVel', 'Ritmo Z', 0.5, 0, 4),
+    nump('s0', 'Escala inicial', 3, 0.1, 20), selp('medida', 'Distancia a', ['líneas', 'puntos', 'planos'])],
+  cook: (_c, _i, v) => sdfv(p => {
+    const nv = (k: string) => v[k] as number;
+    let q = p, s: E = num(nv('s0'));
+    const e = add(nv('escala'), mul(sin(mul(TIME, nv('escalaVel'))), nv('escalaOnda')));
+    const wx = mul(TIME, nv('oxVel'));
+    const off = vec3(add(nv('ox'), mul(cos(add(wx, mul(cos(wx), 0.5))), nv('oxOnda'))), nv('oy'), add(nv('oz'), mul(cos(mul(TIME, nv('ozVel'))), nv('ozOnda'))));
+    for (let j = 0; j < Math.round(nv('iteraciones')); j++) {
+      q = sub(nv('pliegue'), abs(q));
+      q = mix(q, swz(q, 'zyx'), step(X(q), Z(q)));
+      q = mix(q, swz(q, 'xzy'), step(Z(q), X(q)));
+      q = mix(q, swz(q, 'zyx'), step(Y(q), X(q)));
+      s = mul(s, e);
+      q = sub(mul(abs(q), e), off);
+    }
+    const m = v.medida as string;
+    return div(m === 'puntos' ? length(q) : m === 'planos' ? abs(X(q)) : length(swz(q, 'xy')), s);
+  }, 1e3),
 });
 export const _u3 = [cos];

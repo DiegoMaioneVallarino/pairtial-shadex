@@ -227,6 +227,16 @@ export interface Finish {
   linear: number;
   /** 0 soft roll-off (default) · 1 ACES filmic · 2 tanh · 3 exponential (1 − e^−x) */
   tonemapMode: number;
+  /** post-process pass (a second render over the finished frame; off when both amounts are 0):
+   *  depth of field — blur grows with the distance to the focus (scene units, read from traced surfaces),
+   *  plus a blur at the top and bottom edges; bloom — the bright parts of a blurred copy added back */
+  dof?: number;
+  focus?: number;
+  focusRange?: number;
+  dofEdges?: number;
+  bloom?: number;
+  bloomThreshold?: number;
+  bloomRadius?: number;
 }
 
 export interface Scene {

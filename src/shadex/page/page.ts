@@ -17,6 +17,7 @@ import type { Scene } from '../core/ir';
 import { compile } from '../core/compiler';
 import { applyQuality, guessTier, TIER_SCALE, TIERS, type Tier } from '../core/quality';
 import { wrapFragment } from '../core/runtime';
+import { PostFX, postOn } from '../core/post';
 
 export interface PageOptions {
   /** internal resolution vs. CSS pixels × devicePixelRatio. 'auto' adapts between minScale and maxScale */
@@ -91,6 +92,7 @@ export class ShadexPage {
   private progs = new Map<string, Prog>();
   private parallel: { COMPLETION_STATUS_KHR: number } | null = null;
   private vao: WebGLVertexArrayObject | null = null;
+  private post: PostFX | null = null;
   private io: IntersectionObserver;
   private ro: ResizeObserver;
   private raf = 0;
@@ -312,12 +314,16 @@ export class ShadexPage {
         this.glCanvas.height = Math.max(this.glCanvas.height, h);
       }
       if (p.canvas.width !== w || p.canvas.height !== h) { p.canvas.width = w; p.canvas.height = h; }
-      gl.viewport(0, 0, w, h);
-      gl.useProgram(p.prog.program);
-      gl.uniform1f(p.prog.uTime, t);
-      gl.uniform3f(p.prog.uRes, w, h, 1);
-      gl.bindVertexArray(this.vao);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      const drawScene = () => {
+        gl.useProgram(p.prog.program);
+        gl.uniform1f(p.prog.uTime, t);
+        gl.uniform3f(p.prog.uRes, w, h, 1);
+        gl.bindVertexArray(this.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      };
+      // depth of field and bloom go through a second pass
+      if (postOn(p.scene.finish)) { this.post ??= new PostFX(gl, this.vao); this.post.run(w, h, p.scene.finish, t, drawScene); }
+      else { gl.viewport(0, 0, w, h); drawScene(); }
       // GL's origin is bottom-left; the 2D copy reads from the top-left
       p.ctx.drawImage(this.glCanvas, 0, this.glCanvas.height - h, w, h, 0, 0, w, h);
       if (!p.shown) { p.shown = true; p.el.classList.add('shadex-live'); }
