@@ -16,6 +16,7 @@ import './ops/flow';
 import './ops/geometry';
 import './ops/edit';
 import './ops/advanced';
+import './ops/shapes';
 import './ops/scene';
 import { graph, ln, hash, type GraphDoc, type GNode } from './graph';
 import { VIAJE_GEOS, VIAJE_GEO_INDEX } from './ops/fields';

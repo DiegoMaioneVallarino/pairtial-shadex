@@ -175,6 +175,26 @@ export const SHAPES: Record<ShapeType, PrimitiveDef & { instanced: boolean; maxI
       p('steps', 'Calidad (pasos)', 24, 120, 64, 1, { int: true, safe: [56, 72], group: 'Trazado' }),
     ],
   },
+  forma: {
+    label: 'Forma procedural', hint: 'Un programa de operadores del motor (primitivas, torsiones, pliegues, repeticiones, ruidos y combinaciones) trazado en 3D, cortado en 2D o como halo. La varita inventa programas nuevos',
+    instanced: false,
+    params: [
+      p('reading', 'Lectura', 0, 2, 0, 1, { int: true, options: ['Sólido 3D', 'Corte 2D', 'Halo'], group: 'Forma' }),
+      p('size', 'Tamaño', 0.08, 0.6, 0.26, 0.005, { safe: [0.2, 0.32], group: 'Forma' }),
+      p('tint', 'Color por', 0, 3, 0, 1, { int: true, options: ['Luz', 'Distancia al centro', 'Bandas', 'Profundidad'], group: 'Forma' }),
+      p('bands', 'Bandas', 1, 20, 6, 0.1, { safe: [3, 9], group: 'Forma' }),
+      p('yaw', 'Giro horizontal', 0, 6.283, 0.6, 0.01, { angle: true, group: 'Cámara' }),
+      p('pitch', 'Inclinación', -1.5, 1.5, 0.35, 0.01, { safe: [0.15, 0.55], group: 'Cámara' }),
+      p('spin', 'Giro continuo', -2, 2, 0.15, 0.01, { safe: [0, 0.3], group: 'Cámara' }),
+      p('tumble', 'Volteo', 0, 1, 0.1, 0.01, { safe: [0, 0.25], group: 'Cámara' }),
+      p('fov', 'Perspectiva (focal)', 0.6, 5, 2.2, 0.01, { safe: [1.6, 2.8], group: 'Cámara' }),
+      p('slice', 'Altura del corte', -1, 1, 0, 0.01, { group: 'Corte' }),
+      p('drift', 'Deriva del corte', 0, 1, 0.3, 0.01, { safe: [0.1, 0.5], group: 'Corte' }),
+      p('relief', 'Relieve del corte', 0, 2, 0.8, 0.01, { group: 'Corte' }),
+      p('glow', 'Glow volumétrico', 0, 3, 0, 0.01, { safe: [0, 0.6], group: 'Trazado' }),
+      p('steps', 'Calidad (pasos)', 24, 140, 80, 1, { int: true, safe: [64, 96], group: 'Trazado' }),
+    ],
+  },
   accum: {
     label: 'Viaje fractal', hint: 'Paradigma de luz acumulada: elige cámara, cómo se dobla el espacio, qué geometría se atraviesa y cómo la lee el rayo. Úsalo con el material Emisión',
     instanced: false,
@@ -888,6 +908,7 @@ Hit shapeVolume(vec2 p,float i,float t,float px,float kind,float sz,float rd,flo
   if(glow>0.){ float gv=clamp(acc*glow,0.,1.); h.cov=max(h.cov,gv); if(!hit) h.t=tun?fract(tAt*.05/sz):.5; }
   return h;
 }`,
+  forma: '',   // per program: see formaGLSL (reuses the Volumen 3D helpers)
   accum: /* glsl */ `
 // ---- Viaje fractal: light accumulated along the ray (no single surface). The Hit is flagged with w<0:
 // m = accumulated light, t = palette coordinate, n.y = mean reflection height, g = (specular share, palette weight)
@@ -1650,9 +1671,100 @@ export const PERIM_FN: Partial<Record<ShapeType, string>> = {
 
 export const SHAPE_FN: Record<ShapeType, string> = {
   circle: 'shapeCircle', box: 'shapeBox', polygon: 'shapePolygon', superformula: 'shapeSuperformula', hopf: 'shapeHopf', knot: 'shapeKnot',
-  ribbon: 'shapeRibbon', arc: 'shapeArc', orb: 'shapeOrb', blob: 'shapeBlob', particles: 'shapeParticles', field: 'shapeField', volume: 'shapeVolume', accum: 'shapeAccum', weave: 'shapeWeave',
+  ribbon: 'shapeRibbon', arc: 'shapeArc', orb: 'shapeOrb', blob: 'shapeBlob', particles: 'shapeParticles', field: 'shapeField', volume: 'shapeVolume', forma: 'shapeForma', accum: 'shapeAccum', weave: 'shapeWeave',
 };
 export const SHADE_FN: Record<ShadeType, string> = {
   lit: 'shadeLit',
   glow: 'shadeGlow', silk: 'shadeSilk', glass: 'shadeGlass', solid: 'shadeSolid', holo: 'shadeHolo', emit: 'shadeEmit',
 };
+
+/**
+ * GLSL of a procedural form: `field` is `float F(vec3 p,float time)` in program units, `A` maps the
+ * form's measured radius to the layer size and `kStep` (1 / Lipschitz bound) keeps the tracer safe.
+ */
+export function formaGLSL(name: string, field: string, A: number, kStep: number): string {
+  const g = (v: number) => { const s = String(+v.toPrecision(6)); return /[.e]/.test(s) ? s : s + '.'; };
+  return /* glsl */ `
+float ${name}_d(vec3 q,float t,float sz){
+  float b=length(q)-sz*1.32;
+  if(b>sz*.3) return b;
+  float s=${g(A)}/sz;
+  return max(${field}(q*s,t)/s*${g(kStep)},b);
+}
+float ${name}_raw(vec3 q,float t,float sz){ float s=${g(A)}/sz; return ${field}(q*s,t)/s; }
+Hit ${name}(vec2 p,float i,float t,float px,float reading,float sz,float tint,float bands,float yaw,float pitch,float spin,float tumble,float fov,float slice,float drift,float relief,float glow,float steps){
+  reading=floor(reading+.5); tint=floor(tint+.5);
+  mat3 R=sx_rY(yaw+spin*t)*sx_rX(pitch+tumble*sin(t*.7));
+  Hit h;
+  if(reading>.5&&reading<1.5){
+    // 2D cut through the solid: a plane that drifts slowly through it
+    float z=(slice+drift*sin(t*.37))*sz*1.1;
+    float sd=${name}_raw(R*vec3(p,z),t,sz);
+    float e=max(px,.0015);
+    vec2 g=vec2(${name}_raw(R*vec3(p+vec2(e,0.),z),t,sz)-${name}_raw(R*vec3(p-vec2(e,0.),z),t,sz),
+                ${name}_raw(R*vec3(p+vec2(0.,e),z),t,sz)-${name}_raw(R*vec3(p-vec2(0.,e),z),t,sz));
+    g=length(g)>1e-7?normalize(g):vec2(0.,1.);
+    h.sd=sd; h.g=g; h.cov=1.-smoothstep(-px,px,sd);
+    h.dc=abs(sd); h.w=.004; h.v=clamp(-sd/(sz*.25),0.,1.);
+    float rim=exp(max(sd,-sz)/(sz*.08));
+    h.n=normalize(vec3(g*relief*rim,1.)); h.m=1.;
+    float r=length(p)/(sz*1.3);
+    h.t=tint<.5?clamp(.5-.5*p.y/(sz*1.3)+.25*h.v,0.,1.):tint<1.5?clamp(r,0.,1.):tint<2.5?.5+.5*sin(-sd/sz*bands*3.+t*.4):clamp(h.v,0.,1.);
+    return h;
+  }
+  bool halo=reading>1.5;
+  vec3 ro=vec3(0.,0.,-fov), rdir=normalize(vec3(p,fov));
+  // the form lives inside a sphere of radius Rb: march only across it. A ray that misses it reads the field
+  // once at its closest approach, so the distance to the silhouette stays continuous across the sphere's rim
+  float Rb=sz*1.32, tc=fov*rdir.z, rc=length(ro+rdir*tc);
+  float dmin=1e9, tAt=tc, acc=0., accT=0., d=1e9;
+  bool hit=false;
+  if(rc>=Rb){
+    d=max(${name}_raw(R*(ro+rdir*tc),t,sz),rc-Rb);
+    dmin=d/tc;
+  } else {
+    float hw=sqrt(Rb*Rb-rc*rc), tt=tc-hw, tmax=tc+hw;
+    for(int k=0;k<140;k++){
+      if(float(k)>=steps) break;
+      vec3 q=R*(ro+rdir*tt);
+      d=${name}_d(q,t,sz);
+      float da=d/max(tt,1e-3);
+      if(da<dmin){ dmin=da; tAt=tt; }
+      float a=exp(-abs(d)*(halo?36.:60.)/sz)*(halo?.07:.035)*smoothstep(Rb,Rb*.75,length(q));   // fades out before the sphere's rim
+      acc+=a; accT+=a*(length(q)/Rb);
+      if(!halo&&d<.0005*tt+.0002){ hit=true; tAt=tt; break; }
+      tt+=halo?max(abs(d)*.8,sz*.05):d;
+      if(tt>tmax) break;
+    }
+  }
+  float tt=tAt;
+  vec3 nw=vec3(0.,0.,-1.);
+  if(hit){
+    vec3 pos=ro+rdir*tt; float e=.0008*max(tt,.2);
+    vec2 k=vec2(1.,-1.);
+    nw=normalize(k.xyy*${name}_raw(R*(pos+k.xyy*e),t,sz)+k.yyx*${name}_raw(R*(pos+k.yyx*e),t,sz)+k.yxy*${name}_raw(R*(pos+k.yxy*e),t,sz)+k.xxx*${name}_raw(R*(pos+k.xxx*e),t,sz));
+    tAt=tt; dmin=0.;
+  }
+  vec3 n=vec3(nw.x,nw.y,-nw.z);
+  vec3 ql=R*(ro+rdir*tAt);
+  if(halo){
+    float gv=clamp(acc*(.7+glow),0.,1.);
+    h.cov=gv; h.sd=sz*(1.-gv)*.3; h.g=length(p)>1e-4?normalize(p):vec2(0.,1.);
+    h.n=vec3(h.g*.5,.85); h.dc=h.sd; h.w=sz*.05; h.v=1.-gv; h.m=1.;
+    h.t=clamp(accT/max(acc,1e-4),0.,1.);
+    if(tint>1.5&&tint<2.5) h.t=.5+.5*sin(h.t*bands*2.+t*.5);
+    return h;
+  }
+  h.cov=hit?1.:1.-smoothstep(0.,px/fov*1.2,dmin);
+  float sil=dmin*fov;
+  h.sd=hit?-max(n.z,0.)*sz*.35:sil;
+  h.g=hit?(length(n.xy)>1e-4?normalize(n.xy):vec2(0.,1.)):(length(p)>1e-4?normalize(p):vec2(0.,1.));
+  h.n=hit?n:vec3(h.g*.9,.3);
+  h.dc=abs(h.sd); h.w=sz*.02+.002; h.v=1.-max(n.z,0.);
+  float rr=length(ql)/(sz*1.32);
+  h.t=tint<.5?clamp(.5+.3*n.y+.12*n.x+.1*ql.y/sz,0.,1.):tint<1.5?clamp(rr,0.,1.):tint<2.5?.5+.5*sin(ql.y/sz*bands+rr*2.+t*.4):clamp((tAt-fov+sz*1.32)/(sz*2.64),0.,1.);
+  h.m=1.;
+  if(glow>0.){ float gv=clamp(acc*glow,0.,1.); h.cov=max(h.cov,gv); if(!hit) h.t=clamp(accT/max(acc,1e-4),0.,1.); }
+  return h;
+}`;
+}

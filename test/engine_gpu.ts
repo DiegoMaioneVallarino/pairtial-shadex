@@ -6,6 +6,7 @@ import { compile } from '../src/shadex/core/compiler';
 import { viajeGeo, VIAJE_GEO_INDEX, VIAJE_GEOS, VIAJE_GEO_REHASHED } from '../src/shadex/engine/ops/fields';
 import { P, TIME, toGLSL, toJS, toJSVec, usesTime, dot, vec3, glslGridIds, type E } from '../src/shadex/engine/expr';
 import { getGrid } from '../src/shadex/engine/gridstore';
+import { buildField, randomProgram } from '../src/shadex/engine/program';
 
 const R = 64;
 const gl = document.createElement('canvas').getContext('webgl2')!;
@@ -93,5 +94,11 @@ function compare(name: string, prelude: string, call: string, cpu: (x: number, y
     } else res.push(compare(`viaje ${label} (contra sx_geo)`, `${shader}\nfloat G(vec3 p){ float tg=0.; return sx_geo(p,${g}.,0.,${o.size},${o.radius},${o.planes},${o.sfM}.,${o.sfN},0.,0.,tg); }`, 'G(p)', fn, 2.3));
   });
   { const e = viajeGeo(P, 12, { size: 0.27, radius: 0.16, planes: 0.8, sfM: 5, sfN: 1.4, repeat: true, disorder: 0.6 }); scalar('viaje Campo de cubos con desorden (motor)', e, 2.3); }
+  // the new shape operators, one by one, and random procedural-form programs (what the wand compiles)
+  for (const op of ['sdf.capsula', 'sdf.cono', 'sdf.prismaHex', 'sdf.eslabon', 'sdf.cruz', 'sdf.superelipsoide']) scalar(`forma ${op}`, buildField({ op }).at(P), 1.6);
+  for (const op of ['dom.doblar', 'dom.polar', 'dom.girar', 'dom.ondular', 'dom.flotar', 'def.capas']) scalar(`forma ${op}`, buildField({ op, k: [{ op: 'sdf.toro', p: { mayor: 0.7, menor: 0.2 } }] }).at(P), 1.6);
+  scalar('forma comb.pulso', buildField({ op: 'comb.pulso', k: [{ op: 'sdf.cruz' }, { op: 'sdf.esfera', p: { radio: 0.8 } }] }).at(P), 1.6);
+  let sd = 7; const rand = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
+  for (let i = 0; i < 6; i++) { const g = randomProgram(rand); const f = buildField(g.program); scalar(`forma programa ${i} (${g.info.cost} car.)`, f.at(P), Math.max(1, g.info.radius)); }
   return res;
 };

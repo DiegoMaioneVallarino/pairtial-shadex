@@ -5,6 +5,7 @@
  *  - baja  : half the ray steps, no post-hit extras, fast glow, no chromatic aberration, fewer octaves
  * Resolution is handled separately (the page runtime adapts its internal scale); a tier also suggests one.
  */
+import { programCost } from '../engine/program';
 import { clone, type Scene, type Layer } from './ir';
 
 export type Tier = 'alta' | 'media' | 'baja';
@@ -28,6 +29,10 @@ function layerQuality(l: Layer, tier: Tier) {
       cap(s, 'ao', v => (med ? v : 0));
       cap(s, 'normals', () => 0);
       cap(s, 'iter', v => Math.min(v, med ? 12 : 10));
+      break;
+    case 'forma':
+      cap(s, 'steps', v => Math.max(med ? 48 : 32, Math.round(v * (med ? 0.75 : 0.55))));
+      cap(s, 'glow', v => (med ? v : v * 0.5));
       break;
     case 'volume':
       cap(s, 'steps', v => Math.max(med ? 40 : 28, Math.round(v * (med ? 0.8 : 0.6))));
@@ -84,7 +89,7 @@ export function guessTier(gpu: string): Tier {
 }
 
 /** what drives a scene's cost, per frame and pixel (summed over visible layers) */
-export const COST_FEATURES = ['accumSteps', 'accumSurface', 'accumExtras', 'accumWave', 'accumShafts', 'volTunnel', 'volObject', 'field', 'weave', 'weaveFlow', 'weaveRelief', 'knot', 'hopf', 'litGlow', 'layers', 'chroma'] as const;
+export const COST_FEATURES = ['accumSteps', 'accumSurface', 'accumExtras', 'accumWave', 'accumShafts', 'volTunnel', 'volObject', 'forma', 'field', 'weave', 'weaveFlow', 'weaveRelief', 'knot', 'hopf', 'litGlow', 'layers', 'chroma'] as const;
 export function costFeatures(scene: Scene): Record<(typeof COST_FEATURES)[number], number> {
   const f = Object.fromEntries(COST_FEATURES.map(k => [k, 0])) as Record<(typeof COST_FEATURES)[number], number>;
   for (const l of scene.layers) {
@@ -103,6 +108,11 @@ export function costFeatures(scene: Scene): Record<(typeof COST_FEATURES)[number
         break;
       }
       case 'volume': if (Math.round(s.kind ?? 0) === 6) f.volTunnel += (s.steps ?? 64) / 64; else f.volObject += (s.steps ?? 64) / 64; break;
+      case 'forma': {
+        const pc = 0.5 + programCost(l.shape.program) / 1000, read = Math.round(s.reading ?? 0);
+        f.forma += read === 1 ? pc * 0.25 : (s.steps ?? 80) / 64 * pc * (read === 2 ? 1.2 : 1);
+        break;
+      }
       case 'field': f.field += (s.octaves ?? 5) / 5 * (1 + Math.round(s.stages ?? 1)); break;
       case 'weave': {
         const it = Math.round(s.iterate ?? 1), samples = (s.relief ?? 0) > 0 || (s.ink ?? 0) > 0 ? ((s.ink ?? 0) > 0 ? 5 : 3) : 1;
@@ -119,7 +129,7 @@ export function costFeatures(scene: Scene): Record<(typeof COST_FEATURES)[number
   return f;
 }
 /** weights fitted (least squares) against per-template timings; unit ≈ 10 ms in the reference harness */
-export const COST_WEIGHTS: Record<(typeof COST_FEATURES)[number], number> = { accumSteps: 1.898, accumSurface: 0.156, accumExtras: 0.292, accumWave: 5.667, accumShafts: 1.036, volTunnel: 1.181, volObject: 0.24, field: 0.063, weave: 0.015, weaveFlow: 6.68, weaveRelief: 0.223, knot: 3.215, hopf: 5.247, litGlow: 0.972, layers: 0.251, chroma: 0.892 };
+export const COST_WEIGHTS: Record<(typeof COST_FEATURES)[number], number> = { accumSteps: 1.898, accumSurface: 0.156, accumExtras: 0.292, accumWave: 5.667, accumShafts: 1.036, volTunnel: 1.181, volObject: 0.24, forma: 0.25, field: 0.063, weave: 0.015, weaveFlow: 6.68, weaveRelief: 0.223, knot: 3.215, hopf: 5.247, litGlow: 0.972, layers: 0.251, chroma: 0.892 };
 /** provisional budget (to be recalibrated with device bench results): above it a scene is flagged as heavy */
 export const COST_BUDGET = 6;
 /** relative cost estimate of a scene */

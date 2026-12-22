@@ -8,7 +8,8 @@ import { PRESETS, PRESET_LABELS, makeLayer, makeLight, makeGroup } from '../core
 import { ShadexRenderer } from '../core/runtime';
 import { animValue } from '../core/compiler';
 import { toEmbed, toJSON, toShadertoy, encodeScene, decodeScene, validateScene } from '../core/export';
-import { generate, mutate, cross, breed, setTaste, newSeed, rng, randomInfluence, ARCHETYPES, type Archetype } from '../core/generate';
+import { generate, mutate, cross, breed, setTaste, newSeed, rng, randomInfluence, ARCHETYPES, sceneFingerprint, noveltyOf, sigBits, type Archetype } from '../core/generate';
+import { parseProgram, randomProgram, mutateProgram, describeProgram, countNodes, DEFAULT_PROGRAM } from '../engine/program';
 import { emptyTaste, learn, topTraits, traitLabel, fingerprint, novelty, type Taste } from '../core/taste';
 import { applyQuality, sceneCost, COST_BUDGET, TIERS, TIER_LABEL, type Tier } from '../core/quality';
 import { runBench } from './bench';
@@ -75,6 +76,7 @@ const ICON = {
   hopf: '<svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="4"/><ellipse cx="12" cy="12" rx="4" ry="9"/><ellipse cx="12" cy="12" rx="7" ry="6" transform="rotate(35 12 12)"/></svg>',
   weave: '<svg viewBox="0 0 24 24"><path d="M3 8c3-4 6 4 9 0s6 4 9 0M3 16c3-4 6 4 9 0s6 4 9 0M8 3v18M16 3v18"/></svg>',
   accum: '<svg viewBox="0 0 24 24"><path d="M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0-2 0M5 5l4 4M19 5l-4 4M5 19l4-4M19 19l-4-4M3 12h4M17 12h4M12 3v4M12 17v4"/></svg>',
+  forma: '<svg viewBox="0 0 24 24"><path d="M12 3c4 2 7 4 7 8s-3 9-7 10c-4-1-7-6-7-10s3-6 7-8z"/><path d="M8 9c2 1 6 1 8 0M7 14c3 1.5 7 1.5 10 0"/></svg>',
   volume: '<svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg>',
   knot: '<svg viewBox="0 0 24 24"><path d="M12 4c4 0 6 3 4.5 6S9 13 7.5 16 8 21 12 20s5-4 3.5-7S8 10 7.5 7 8 4 12 4z"/></svg>',
   particles: '<svg viewBox="0 0 24 24"><circle cx="5" cy="6" r="1.4"/><circle cx="12" cy="4" r="1"/><circle cx="18" cy="9" r="1.6"/><circle cx="8" cy="14" r="1.1"/><circle cx="15" cy="17" r="1.3"/><circle cx="20" cy="20" r="1"/><circle cx="4" cy="20" r="1.2"/></svg>',
@@ -533,12 +535,13 @@ export class ShadexEditor {
   private addLayer(t: ShapeType) {
     this.record();
     const flat = t === 'circle' || t === 'box' || t === 'polygon' || t === 'superformula';
-    const shade: ShadeType = flat ? 'lit' : t === 'orb' ? 'glass' : t === 'blob' ? 'solid' : t === 'knot' ? 'silk' : t === 'volume' ? 'holo' : t === 'accum' ? 'emit' : t === 'weave' ? 'silk' : 'glow';
+    const shade: ShadeType = flat ? 'lit' : t === 'orb' ? 'glass' : t === 'blob' ? 'solid' : t === 'knot' ? 'silk' : t === 'volume' || t === 'forma' ? 'holo' : t === 'accum' ? 'emit' : t === 'weave' ? 'silk' : 'glow';
     const l = makeLayer(t, shade, {
-      palette: randomPalette(), warp: flat || t === 'hopf' || t === 'knot' || t === 'volume' || t === 'accum' || t === 'weave' ? { amount: 0, scale: 1.5, speed: 0.15 } : undefined,
+      palette: randomPalette(), warp: flat || t === 'hopf' || t === 'knot' || t === 'volume' || t === 'forma' || t === 'accum' || t === 'weave' ? { amount: 0, scale: 1.5, speed: 0.15 } : undefined,
       // many overlapping rings: a gentler glow so the centre does not burn out
       shade: t === 'hopf' ? { intensity: 0.85, core: 1.1, fill: 0.15, halo: 0.12, edge: 0.15 } : undefined,
     });
+    if (t === 'forma') l.shape.program = randomProgram(rng(newSeed()), { avoid: this.recentSigs.slice(-10) }).text;
     if (shade === 'lit') this.ensureLights();
     this.scene.layers.push(l);
     this.sel = { kind: 'layer', id: l.id };
@@ -887,6 +890,7 @@ export class ShadexEditor {
     const shapeSel = this.select<ShapeType>('Tipo de forma', (Object.keys(SHAPES) as ShapeType[]).map(k => [k, SHAPES[k].label]), () => l.shape.type, v => {
       const keep = l.shape.params.count;
       l.shape = { type: v, params: defaults(SHAPES[v].params) };
+      if (v === 'forma') l.shape.program = randomProgram(rng(newSeed())).text;
       if (keep !== undefined && 'count' in l.shape.params) l.shape.params.count = Math.min(keep, SHAPES[v].params[0].max);
       this.renderLayers(); this.renderInspector();
     });
@@ -925,7 +929,7 @@ export class ShadexEditor {
     return [
       h('div', { class: 'sx-inspector__head' }, icon(l.shape.type as keyof typeof ICON, 'sx-ico--shape sx-ico--lg'), name),
       h('p', { class: 'sx-hintline' }, shapeDef.hint),
-      this.section('Forma', true, rndBtn, shapeSel, ...paramSliders(shapeDef.params, l.shape.params, `${l.id}.shape`)),
+      this.section('Forma', true, rndBtn, shapeSel, ...(l.shape.type === 'forma' ? this.programControls(l) : []), ...paramSliders(shapeDef.params, l.shape.params, `${l.id}.shape`)),
       this.section('Material', true, null, shadeSel, h('div', { class: 'sx-field' }, h('label', { class: 'sx-field__label' }, 'Paleta'), palette), h('div', { class: 'sx-row-end' }, palBtn), litNote, ...paramSliders(shadeDef.params, l.shade.params, `${l.id}.shade`)),
       this.influenceSection(l, shapeDef),
       this.section('Color y espectro', l.color.mode !== 'ramp' || l.chroma.amount > 0 || l.chroma.spectral !== 0, null,
@@ -1196,9 +1200,9 @@ export class ShadexEditor {
   private suspended = false;
   private geoCooker = new Cooker();
   private geoState: GeoLabState = { source: '', doc: null };
-  private openGeometry() {
+  private openGeometry(open?: string) {
     this.suspended = true;
-    const lab = buildGeometryLab({ scene: this.scene, toast: m => this.toast(m), cooker: this.geoCooker, state: this.geoState });
+    const lab = buildGeometryLab({ scene: this.scene, toast: m => this.toast(m), cooker: this.geoCooker, state: this.geoState, open });
     this.modal('Laboratorio de geometría', [
       h('p', { class: 'sx-hintline' }, 'El motor procedural: un grafo de campos se convierte en una malla 3D real. Cada cambio recalcula solo lo que depende de él. Las geometrías del Viaje fractal usan la misma fórmula que el shader.'),
       lab.el], [h('span', { class: 'sx-dim' }, 'Exporta a glTF (.glb) u OBJ para Blender, motores de juego o impresión 3D.')], true, () => { lab.dispose(); this.suspended = false; });
@@ -1362,9 +1366,35 @@ export class ShadexEditor {
     show(tabs[0]);
   }
 
+  /** the program behind a procedural form: what it is made of, a new one, a relative, the lab */
+  private programControls(l: Layer): HTMLElement[] {
+    const prog = parseProgram(l.shape.program) ?? DEFAULT_PROGRAM;
+    const set = (text: string) => { this.record(); l.shape.program = text; this.renderInspector(); this.changed(); };
+    const seedR = () => rng(newSeed());
+    return [
+      h('p', { class: 'sx-hintline sx-program' }, `Programa (${countNodes(prog)} nodos): ${describeProgram(prog)}`),
+      h('div', { class: 'sx-row-end' },
+        h('button', { class: 'sx-chip', title: 'Escribe un programa nuevo de operadores', onclick: () => set(randomProgram(seedR(), { avoid: this.recentSigs.slice(-10) }).text) }, icon('dice'), 'Forma nueva'),
+        h('button', { class: 'sx-chip', title: 'Un pariente cercano: mismos operadores, otros valores', onclick: () => set(JSON.stringify(mutateProgram(prog, seedR(), 0.35))) }, 'Variar'),
+        h('button', { class: 'sx-chip', title: 'Abre el programa como grafo de nodos en el laboratorio y expórtalo como malla 3D', onclick: () => this.openGeometry(`forma:${l.id}`) }, icon('cube'), 'Abrir en el laboratorio')),
+    ];
+  }
+
   /* generation & exploration --------------------------------------------------------------- */
+  /** fingerprints of the last scenes the wand produced: the next one is drawn away from them */
+  private recentPrints: string[][] = [];
+  private recentSigs: number[][] = [];
   private generateNew(arch?: Archetype) {
-    const s = generate(newSeed(), arch);
+    let best: Scene | null = null, bestD = -1;
+    for (let k = 0; k < 6; k++) {
+      const s = generate(newSeed(), arch);
+      const d = noveltyOf(s, this.recentPrints, this.recentSigs);
+      if (d > bestD) { best = s; bestD = d; }
+      if (d >= 0.55) break;
+    }
+    const s = best!;
+    this.recentPrints = [...this.recentPrints, sceneFingerprint(s)].slice(-24);
+    if (s.meta?.sig) this.recentSigs = [...this.recentSigs, sigBits(s.meta.sig)].slice(-24);
     this.setScene(s);
     this.toast(`${ARCHETYPES.find(a => a.id === s.meta?.archetype)?.label ?? 'Escena'} · semilla ${s.meta?.seed}`);
   }

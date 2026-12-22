@@ -6,7 +6,7 @@
 
 export type Hex = string; // "#rrggbb"
 
-export type ShapeType = 'circle' | 'box' | 'polygon' | 'superformula' | 'ribbon' | 'arc' | 'orb' | 'blob' | 'particles' | 'hopf' | 'knot' | 'field' | 'volume' | 'accum' | 'weave';
+export type ShapeType = 'circle' | 'box' | 'polygon' | 'superformula' | 'ribbon' | 'arc' | 'orb' | 'blob' | 'particles' | 'hopf' | 'knot' | 'field' | 'volume' | 'accum' | 'weave' | 'forma';
 export type ShadeType = 'lit' | 'glow' | 'silk' | 'glass' | 'solid' | 'holo' | 'emit';
 export type BlendMode = 'normal' | 'add' | 'screen' | 'multiply';
 
@@ -151,7 +151,8 @@ export interface Layer {
   id: string;
   name: string;
   visible: boolean;
-  shape: { type: ShapeType; params: Record<string, number> };
+  /** program: procedural form (JSON tree of engine field operators), only for type 'forma' */
+  shape: { type: ShapeType; params: Record<string, number>; program?: string };
   shade: { type: ShadeType; params: Record<string, number>; palette: [Hex, Hex, Hex] };
   warp: Warp;
   deform: Deform;
@@ -241,7 +242,7 @@ export interface Scene {
   layers: Layer[];
   anims: Record<string, Anim>;
   /** where the scene came from: generator seed/archetype, the seed it was mutated from */
-  meta?: { seed?: string; archetype?: string; parent?: string };
+  meta?: { seed?: string; archetype?: string; parent?: string; /** occupancy signature of a procedural form (16 hex digits) */ sig?: string };
   finish: Finish;
 }
 

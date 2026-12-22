@@ -10,7 +10,26 @@
  *                                  ─(deform: twist/bend/wave/pinch)→ ─(organic warp)→ shape
  */
 import { INFL_CURVES, MAX_INSTANCES, MAX_LIGHTS, MAX_REPEAT, MAX_SHEETS, MAX_INFLUENCES, EASES, type Scene, type Layer, type Influence, type Anim, type Ease } from './ir';
-import { SHAPES, SHADES, GLSL_COMMON, GLSL_SHAPES, GLSL_SHADES, GLSL_PERIM, PERIM_FN, SHAPE_FN, SHADE_FN } from './primitives';
+import { SHAPES, SHADES, GLSL_COMMON, GLSL_SHAPES, GLSL_SHADES, GLSL_PERIM, PERIM_FN, SHAPE_FN, SHADE_FN, formaGLSL } from './primitives';
+import { parseProgram, programGLSL, measureProgram, programHash, DEFAULT_PROGRAM, DEFAULT_PROGRAM_TEXT, type ProgNode } from '../engine/program';
+
+/* procedural forms: one GLSL function per program, measured once and cached */
+const formaCache = new Map<string, { name: string; code: string }>();
+const formaText = (l: Layer) => (l.shape.type === 'forma' && parseProgram(l.shape.program) ? l.shape.program! : DEFAULT_PROGRAM_TEXT);
+export function formaFunction(text: string): { name: string; code: string } {
+  let c = formaCache.get(text);
+  if (c) return c;
+  let prog: ProgNode = parseProgram(text) ?? DEFAULT_PROGRAM;
+  let info = measureProgram(prog);
+  if (!info) { prog = DEFAULT_PROGRAM; info = measureProgram(prog)!; }
+  const name = `shapeForma_${programHash(text)}`;
+  const { code } = programGLSL(prog, `${name}_f`);
+  c = { name, code: `${code}\n${formaGLSL(name, `${name}_f`, info.radius / 1.3, 0.85 / info.lip)}` };
+  if (formaCache.size > 64) formaCache.delete(formaCache.keys().next().value!);
+  formaCache.set(text, c);
+  return c;
+}
+const shapeFn = (type: Layer['shape']['type'], owner: Layer) => (type === 'forma' ? formaFunction(formaText(owner)).name : SHAPE_FN[type]);
 
 export type Vec3 = [number, number, number];
 /**
@@ -83,6 +102,7 @@ export const animValue = (a: Anim, t: number) =>
 const stacked = (l: Layer) => !!l.stack && (l.stack.count > 1 || l.stack.irid > 0);
 const chromatic = (l: Layer) => (l.chroma?.amount ?? 0) > 0;
 const infls = (l: Layer) => (l.influences ?? []).slice(0, MAX_INFLUENCES);
+const formaKey = (l: Layer) => (l.shape.type === 'forma' || l.morph?.to === 'forma' ? '~' + programHash(formaText(l)) : '');
 const inflKey = (l: Layer) => infls(l).map(i => `${i.source[0]}${i.source === 'layer' ? '@' + (i.from ?? '') : ''}${i.channel[0]}${i.target[0]}${i.curve && i.curve !== 'lineal' ? '~' + i.curve : ''}${i.target === 'param' ? ':' + (i.param ?? '') : ''}`).join(',');
 
 /** Anything that changes the shape of the program. Values are not part of it. */
@@ -90,7 +110,7 @@ export function structureKey(s: Scene): string {
   const lights = (s.lights ?? []).slice(0, MAX_LIGHTS).map(l => l.enabled ? l.kind[0] + (l.role ?? 'both')[0] : '-').join('');
   const groups = (s.groups ?? []).map(g => `${g.id}:${g.mode}`).join(',');
   const layers = s.layers
-    .map(l => l.visible ? `${l.id}/${l.shape.type}/${l.shade.type}/${l.blend}/${l.group ?? ''}/${l.mask?.source ?? ''}/${l.morph?.to ?? ''}/${l.fusion?.copies ? 1 : 0}/${l.fusion?.with ?? ''}/${stacked(l) ? 's' : ''}${chromatic(l) ? 'c' : ''}/${inflKey(l)}` : '-')
+    .map(l => l.visible ? `${l.id}/${l.shape.type}${formaKey(l)}/${l.shade.type}/${l.blend}/${l.group ?? ''}/${l.mask?.source ?? ''}/${l.morph?.to ?? ''}/${l.fusion?.copies ? 1 : 0}/${l.fusion?.with ?? ''}/${stacked(l) ? 's' : ''}${chromatic(l) ? 'c' : ''}/${inflKey(l)}` : '-')
     .join('|');
   const anims = Object.keys(s.anims ?? {}).sort().join(',');
   return `${lights}#${groups}#${layers}#${anims}`;
@@ -252,9 +272,9 @@ ${callEach(lightIdx, 'acc+=vec3(pos*I,I);')}
   float lpx=(px+${blur})/S;
   p=sx_deform(p,t,${D('twist')},${D('twistRadius')},${D('bend')},${D('wave')},${D('waveFreq')},${D('waveSpeed')},${D('pinch')},${D('polar')},${D('polarScale')},${D('lens')});
   p=sx_warp(p,${W('amount')},${W('scale')},${W('speed')},t);`;
-    const raw = (i: string, at: string) => `${SHAPE_FN[layer.shape.type]}(${at},${i},t,lpx${shapeArgs.length ? ',' + shapeArgs.join(',') : ''})`;
+    const raw = (i: string, at: string) => `${shapeFn(layer.shape.type, layer)}(${at},${i},t,lpx${shapeArgs.length ? ',' + shapeArgs.join(',') : ''})`;
     const shapeCall = (i: string, at = 'p') => morphTo
-      ? `sx_morph(${raw(i, at)},${SHAPE_FN[morphTo]}(${at},${i},t,lpx${morphArgs.length ? ',' + morphArgs.join(',') : ''}),${morphAmt},lpx)`
+      ? `sx_morph(${raw(i, at)},${shapeFn(morphTo, layer)}(${at},${i},t,lpx${morphArgs.length ? ',' + morphArgs.join(',') : ''}),${morphAmt},lpx)`
       : raw(i, at);
     const inst = SHAPES[layer.shape.type].instanced;
     const maxI = SHAPES[layer.shape.type].maxInstances ?? MAX_INSTANCES;
@@ -542,7 +562,7 @@ vec3 sx_finish(vec3 c,vec2 fc){
   // Viaje fractal reuses the 3D helpers (rotations, rounded box, dice) of Volumen 3D: emit those first
   // Tejido 2D reuses the subdivision/box helpers of Viaje fractal, which in turn reuses Volumen 3D
   const needAccum = usedTypes.has('accum') || usedTypes.has('weave');
-  const shapeTypes = new Set<string>([...(needAccum ? ['volume', 'accum'] : []), ...usedTypes]) as Set<typeof scene.layers[number]['shape']['type']>;
+  const shapeTypes = new Set<string>([...(needAccum ? ['volume', 'accum'] : usedTypes.has('forma') ? ['volume'] : []), ...usedTypes]) as Set<typeof scene.layers[number]['shape']['type']>;
 
   const source = `// Shadex 0.2 — "${safeComment(scene.name)}"
 // Generated shader. Shadertoy-compatible: paste into the Image tab.
@@ -553,6 +573,7 @@ ${readByLayer.size ? `vec4 sx_LO[${scene.layers.length}]; vec3 sx_LN[${scene.lay
 ${background}
 ${lights}
 ${[...shapeTypes].map(t => GLSL_SHAPES[t]).join('\n')}
+${[...new Set(visible.flatMap(l => (l.shape.type === 'forma' || l.morph?.to === 'forma' ? [formaText(l)] : [])))].map(x => formaFunction(x).code).join('\n')}
 ${[...shapeTypes].map(t => GLSL_PERIM[t] ?? '').join('\n')}
 ${[...new Set(scene.layers.filter(l => l.visible).map(l => GLSL_SHADES[l.shade.type]))].join('\n')}
 ${hitFns.join('\n')}

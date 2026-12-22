@@ -12,12 +12,14 @@ import { MAX_LIGHTS, clone, newId, type Scene, type Layer, type Light, type Hex,
 import { SHAPES, SHADES } from './primitives';
 import { makeLayer, makeLight, makeGroup, PRESETS, PRESET_LABELS } from './presets';
 import { sceneCost, COST_BUDGET } from './quality';
-import { traitWeight, type Taste } from './taste';
+import { traitWeight, traits, type Taste } from './taste';
 import { INFL_CURVES, type InflCurve, type InflChannel } from './ir';
+import { randomProgram, describeProgram, mutateProgram, parseProgram, hamming, type ProgNode } from '../engine/program';
 
-export type Archetype = 'orbe' | 'fibras' | 'luz' | 'cosmos' | 'objeto3d' | 'viaje' | 'tejido' | 'crisol' | 'seda' | 'vidrio' | 'volumen' | 'liquido' | 'simbolo' | 'claro';
+export type Archetype = 'forma' | 'orbe' | 'fibras' | 'luz' | 'cosmos' | 'objeto3d' | 'viaje' | 'tejido' | 'crisol' | 'seda' | 'vidrio' | 'volumen' | 'liquido' | 'simbolo' | 'claro';
 export const ARCHETYPES: { id: Archetype; label: string; hint: string }[] = [
   { id: 'crisol', label: 'Crisol (híbridos)', hint: 'Capas de familias distintas que se influyen entre sí: resultados nuevos e impredecibles' },
+  { id: 'forma', label: 'Forma procedural', hint: 'Un programa nuevo de operadores cada vez: primitivas, torsiones, pliegues, repeticiones, ruidos y metamorfosis, en 3D, en corte o como halo' },
   { id: 'fibras', label: 'Fibras', hint: 'Fibración de Hopf y nudos en 3D' },
   { id: 'orbe', label: 'Orbe', hint: 'Objeto iluminado por focos: resplandor espacial y focos interiores' },
   { id: 'luz', label: 'Luz sobre oscuro', hint: 'Cintas y arcos que emiten luz' },
@@ -148,8 +150,11 @@ const anim = (r: Rng, min: number, max: number, tempo: number, ease: Ease = r.pi
 export function generate(seed = newSeed(), archetype?: Archetype): Scene {
   const r = rng(seed);
   // "any style" lands on a hybrid a third of the time
-  const kind: Archetype = archetype ?? (r.chance(0.33 * traitWeight(taste, 'arch:crisol') / (0.67 + 0.33 * traitWeight(taste, 'arch:crisol'))) ? 'crisol' : wpick(r, ARCHETYPES.filter(a => a.id !== 'crisol').map(a => a.id), a => `arch:${a}`));
+  // "any style": procedural forms half of the time (their space is practically endless), hybrids a fifth
+  const wf = 0.55 * traitWeight(taste, 'arch:forma'), wc = 0.2 * traitWeight(taste, 'arch:crisol'), u = archetype ? 0 : r() * (wf + wc + 0.25);   // no draw when the archetype is given: seeds keep reproducing
+  const kind: Archetype = archetype ?? (u < wf ? 'forma' : u < wf + wc ? 'crisol' : wpick(r, ARCHETYPES.filter(a => a.id !== 'crisol' && a.id !== 'forma').map(a => a.id), a => `arch:${a}`));
   if (kind === 'crisol') return crucible(seed);
+  if (kind === 'forma') return formScene(seed);
   const tempo = r.range(0.7, 1.3);
   const aspect = 1.6;
   const dark = kind !== 'claro';
@@ -511,6 +516,7 @@ function mutateBase(src: Scene, seed = newSeed(), amount = 0.25): Scene {
   const shift = r.chance(0.5) ? r.range(-25, 25) * amount * 2 : 0;
   for (const l of s.layers) {
     nudge(l.shape.params, SHAPES[l.shape.type].params);
+    if (l.shape.type === 'forma') { const pr = parseProgram(l.shape.program); if (pr) l.shape.program = JSON.stringify(mutateProgram(pr, r, amount)); }
     nudge(l.shade.params, SHADES[l.shade.type].params);
     l.transform.x += r.range(-0.08, 0.08) * amount * 2;
     l.transform.y += r.range(-0.06, 0.06) * amount * 2;
@@ -634,10 +640,12 @@ function wire(r: Rng, l: Layer, below: Layer[]) {
   l.influences = Array.from({ length: n }, (_, k) => randomInfluence(r, l, k === 0));
 }
 
-export function crucible(seed = newSeed()): Scene {
+export function crucible(seed = newSeed(), withForms = true): Scene {
   const r = rng('crisol:' + seed);
   const nLayers = r.pick([2, 3, 3, 3]);
   const tex = wshuffle(r, TEXTURES, a => `arch:${a}`), obj = wshuffle(r, OBJECTS, a => `arch:${a}`);
+  // procedural forms join as objects from their own stream, so older seeds keep their layers otherwise
+  if (withForms && rng('crisol-forma:' + seed).chance(0.45 * traitWeight(taste, 'arch:forma'))) obj.unshift('forma');
   // ground and middle from textures; the top is an object 40% of the time
   const fams = [...new Set([tex[0], tex[1], ...(r.chance(0.4) ? [obj[0]] : []), ...tex.slice(2), ...obj])];
   const sources: Scene[] = [];
@@ -727,7 +735,7 @@ for (const [key, seed, label] of [
   // frozen: neutral taste and linear responses, so the template looks the same for everyone, forever
   PRESETS[key] = () => {
     const keep = taste; taste = null;
-    try { const sc = crucible(seed); for (const l of sc.layers) for (const i of l.influences ?? []) delete i.curve; return { ...sc, name: label }; }
+    try { const sc = crucible(seed, false); for (const l of sc.layers) for (const i of l.influences ?? []) delete i.curve; return { ...sc, name: label }; }
     finally { taste = keep; }
   };
   PRESET_LABELS[key] = label;
@@ -796,4 +804,140 @@ export function breed(a: Scene, b: Scene, seed = newSeed(), generation = 1): Sce
   }
   out.name = `Generación ${generation} · ${seed}`;
   return out;
+}
+
+
+/* ---------------------------------------------------------------------------------------------
+ * Forma procedural: every seed writes a new program of engine operators (see engine/program.ts)
+ * and dresses it: reading (solid, cut, halo), material with its own randomised settings, camera,
+ * colour coordinate, lights, sometimes an aura of the same program and a ground borrowed from
+ * a texture archetype.
+ * ------------------------------------------------------------------------------------------- */
+const sigHex = (sig: number[]) => { let o = ''; for (let i = 0; i < sig.length; i += 4) o += ((sig[i] << 3) | (sig[i + 1] << 2) | (sig[i + 2] << 1) | sig[i + 3]).toString(16); return o; };
+export const sigBits = (hex: string) => [...hex].flatMap(c => { const v = parseInt(c, 16); return [(v >> 3) & 1, (v >> 2) & 1, (v >> 1) & 1, v & 1]; });
+/** shade settings drawn inside their safe ranges, over a curated base */
+function shadeFor(r: Rng, type: Layer['shade']['type'], base: Record<string, number>, spread: number): Record<string, number> {
+  const out: Record<string, number> = { ...base };
+  for (const d of SHADES[type].params) {
+    if (d.options || d.key === 'opacity' || d.key === 'glowSamples') continue;
+    if (!r.chance(spread)) continue;
+    const [a, b] = d.safe ?? [d.min, d.max];
+    out[d.key] = d.int ? r.int(a, b) : +r.range(a, b).toFixed(4);
+  }
+  return out;
+}
+const PROGRAM_NAMES: Record<string, string> = {
+  'dom.polar': 'Corona', 'dom.torcer': 'Torsión', 'dom.doblar': 'Arco', 'dom.plegar': 'Pliegue', 'dom.espejo': 'Simetría', 'dom.repetir': 'Retícula',
+  'dom.girar': 'Giro', 'dom.ondular': 'Ondulación', 'def.desplazar': 'Erosión', 'def.capas': 'Cebolla', 'def.cascara': 'Cáscara', 'comb.pulso': 'Latido',
+  'comb.mezcla': 'Híbrido', 'comb.resta': 'Talla', 'comb.union': 'Fusión', 'comb.interseccion': 'Cruce', 'viaje.geometria': 'Viaje',
+};
+function formTitle(n: ProgNode): string {
+  const seen: string[] = [];
+  const walk = (m: ProgNode) => { if (PROGRAM_NAMES[m.op] && !seen.includes(PROGRAM_NAMES[m.op])) seen.push(PROGRAM_NAMES[m.op]); (m.k ?? []).forEach(walk); };
+  walk(n);
+  return seen.slice(0, 2).join(' y ') || 'Forma';
+}
+
+export function formScene(seed = newSeed()): Scene {
+  const r = rng('forma:' + seed);
+  const tempo = r.range(0.7, 1.3);
+  const p = harmony(r, true);
+  const focus = third(r, 1.6);
+  const gen = randomProgram(r, { depth: r.pick([[2, 3], [2, 4], [3, 4], [3, 5]] as [number, number][]) });
+  const reading = wpick(r, [0, 0, 0, 0, 0, 1, 1, 2], v => `forma:read:${v}`);
+  const mats: Layer['shade']['type'][] = reading === 0 ? ['holo', 'silk', 'glass', 'glow', 'solid', 'holo', 'silk'] : reading === 1 ? ['lit', 'solid', 'silk', 'holo', 'glow'] : ['glow'];
+  const mat = wpick(r, mats, m => `shade:${m}`);
+  const base: Record<string, Record<string, number>> = {
+    holo: { flow: 0.05, base: r.range(0.15, 0.4), film: r.range(0.6, 0.9), thickness: r.range(0.9, 2), bands: r.range(0.2, 0.55), bandFreq: r.range(6, 14), bandAngle: r.range(0, 6.28), sparkle: r.range(0.2, 0.6), sparkleSize: r.range(0.004, 0.008), gloss: r.range(0.8, 1.3), opacity: 1 },
+    silk: { light: r.range(0, 6.28), sheen: r.range(0.8, 1.3), gloss: r.range(20, 50), shadow: 0.8, rim: r.range(0.6, 1), opacity: 1, flow: 0.05 },
+    glass: { flow: 0, transparency: r.range(0.25, 0.5), refraction: r.range(0.15, 0.32), fresnel: 1, highlight: 1.4, iridescence: r.range(0.1, 0.4), tint: r.range(0.1, 0.3), dispersion: r.range(0.3, 1) },
+    glow: reading === 2 ? { intensity: r.range(1, 1.6), core: r.range(0.3, 0.8), fill: r.range(0.5, 0.9), halo: r.range(0.3, 0.8), edge: 0.1, flow: r.range(0, 0.15), falloff: r.int(0, 1) }
+      : { intensity: r.range(1, 1.5), core: r.range(0.3, 0.7), fill: r.range(0.6, 0.95), halo: r.range(0.1, 0.4), edge: r.range(0.1, 0.5), flow: 0, falloff: 0 },
+    lit: litParams(r, { volume: r.range(0.3, 0.9), glowSamples: 0 }),
+    solid: { shading: r.range(0.4, 0.9), sheen: r.range(0.1, 0.6), opacity: 1 },
+  };
+  const shade = shadeFor(r, mat, base[mat] ?? {}, reading === 2 ? 0.15 : 0.3);
+  const title = formTitle(gen.program);
+  const size = reading === 1 ? r.range(0.3, 0.42) : r.range(0.2, 0.3);
+  const layers: Layer[] = [];
+  const anims: Scene['anims'] = {};
+  let lights: Light[] = [];
+  const centred = r.chance(0.55);
+  const form = makeLayer('forma', mat, {
+    name: title, palette: ramp(p, 0, r), warp: still,
+    transform: { x: centred ? 0 : focus.x * 0.6, y: centred ? 0 : focus.y * 0.5, rotation: reading === 1 ? r.range(-0.4, 0.4) : 0, scale: 1, blur: 0 },
+    shape: {
+      reading, size, tint: wpick(r, [0, 0, 1, 2, 3], v => `forma:tint:${v}`), bands: r.range(2, 10),
+      yaw: r.range(0, 6.28), pitch: r.range(-0.2, 0.65), spin: r.range(0, 0.35) * tempo * (r.chance(0.5) ? 1 : -1), tumble: r.chance(0.5) ? r.range(0.05, 0.3) : 0,
+      fov: r.range(1.8, 2.8), slice: r.range(-0.15, 0.15), drift: r.range(0.05, 0.35), relief: r.range(0.3, 1.4),
+      glow: reading === 0 && r.chance(0.25) ? r.range(0.15, 0.6) : 0, steps: Math.min(120, Math.round(72 + gen.info.lip * 10)),
+    },
+    shade,
+  });
+  form.shape.program = gen.text;
+  // an aura: the same program read as a halo, bigger and behind
+  if (reading === 0 && r.chance(0.22)) {
+    const aura = makeLayer('forma', 'glow', {
+      name: `${title} · aura`, palette: ramp(p, 1, r), warp: still, blend: 'add', opacity: +r.range(0.4, 0.8).toFixed(2),
+      transform: { ...form.transform, scale: r.range(1.15, 1.5) },
+      shape: { ...form.shape.params, reading: 2, steps: 48, glow: 0.4 },
+      shade: { intensity: r.range(0.8, 1.3), core: 0.3, fill: 0.7, halo: 0.6, edge: 0.1, flow: 0.05, falloff: 0 },
+    });
+    aura.shape.program = gen.text;
+    layers.push(aura);
+  }
+  layers.push(form);
+  // a ground borrowed from a texture archetype, quiet enough to keep the form in front
+  if (r.chance(0.35)) {
+    const fam = r.pick(['cosmos', 'tejido', 'seda', 'viaje', 'cosmos'] as const);
+    const sc = generate(`${seed}:fondo`, fam);
+    const g = mainLayer(r, sc);
+    if (cost(g) + cost(form) < COST_BUDGET) {
+      const nl = adopt(sc, g, anims);
+      nl.opacity = +r.range(0.35, 0.7).toFixed(2);
+      if (r.chance(0.4)) nl.influences = [randomInfluence(r, nl, true)];
+      layers.unshift(nl);
+    }
+  }
+  if (mat === 'lit') lights = lightsAround(r, p, { x: form.transform.x, y: form.transform.y }, r.int(2, 3), tempo);
+  else if (mat !== 'glow' && mat !== 'solid') lights = [makeLight({ name: 'Barrido', kind: 'sweep', x: 0, y: 0, radius: r.range(0.05, 0.1), rotation: r.range(0.3, 1.2), intensity: r.range(1.2, 1.6), color: '#ffffff', height: 0.5, orbit: 0.9, speed: r.range(0.15, 0.25) * tempo, aspect: r.range(0.4, 0.6) })];
+  // slow breathing of one camera or cut parameter
+  if (r.chance(0.45)) {
+    const key = reading === 1 ? r.pick(['slice', 'relief']) : r.pick(['pitch', 'fov', 'bands']);
+    const v = form.shape.params[key];
+    const span = key === 'fov' ? 0.4 : key === 'bands' ? 3 : key === 'pitch' ? 0.25 : 0.3;
+    anims[`${form.id}.shape.${key}`] = anim(r, v - span / 2, v + span / 2, tempo);
+  }
+  const dark = true;
+  return {
+    shadex: '0.1', name: `${title} · ${seed}`, speed: 1, aspect: 1.6, radius: 22,
+    background: background(p, r, r.chance(0.3)), lights: lights.slice(0, MAX_LIGHTS),
+    field: { warp: 0, detail: +r.range(0, 0.3).toFixed(2), speed: 1 },
+    groups: [], layers, anims, finish: finishFor(dark, r),
+    meta: { seed, archetype: 'forma', sig: sigHex(gen.info.sig) },
+  };
+}
+export { describeProgram };
+
+/* novelty ------------------------------------------------------------------------------------- */
+/** what a scene is made of, as a set of tags (archetype, shapes, materials, readings, operators, hues) */
+export const sceneFingerprint = (s: Scene): string[] => traits(s);
+/**
+ * 0..1: how far a scene is from the closest of the recent ones. Tags are compared with Jaccard; two
+ * procedural forms are also compared by their occupancy signatures, so two programs built from the
+ * same operators but with different bodies still count as different.
+ */
+export function noveltyOf(s: Scene, recent: string[][], sigs: number[][]): number {
+  const mine = new Set(sceneFingerprint(s));
+  let best = 1;
+  for (const r of recent) {
+    const inter = r.filter(x => mine.has(x)).length, uni = new Set([...r, ...mine]).size;
+    best = Math.min(best, 1 - inter / Math.max(uni, 1));
+  }
+  if (s.meta?.sig && sigs.length) {
+    const b = sigBits(s.meta.sig);
+    const near = Math.min(...sigs.map(x => hamming(x, b))) / 24;
+    best = Math.max(best, Math.min(1, near) * 0.8);   // a body unlike the recent ones is new even with familiar tags
+  }
+  return best;
 }

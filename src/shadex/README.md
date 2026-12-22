@@ -407,7 +407,7 @@ la semilla, en lugar de un comparador aleatorio que cada motor JavaScript resuel
 ## Generar y explorar
 
 `generate(seed?, archetype?)` crea una escena aleatoria pero coherente a partir de un **arquetipo**
-(`crisol`, `orbe`, `fibras`, `luz`, `cosmos`, `viaje`, `tejido`, `objeto3d`, `seda`, `vidrio`, `volumen`, `liquido`, `simbolo`, `claro`) y reglas fijas:
+(`forma`, `crisol`, `orbe`, `fibras`, `luz`, `cosmos`, `viaje`, `tejido`, `objeto3d`, `seda`, `vidrio`, `volumen`, `liquido`, `simbolo`, `claro`) y reglas fijas:
 
 - color: un tono base de familias agradables + una armonía (análoga, complementaria dividida, triádica, monocroma); el fondo siempre teñido por la paleta
 - composición: el elemento principal en un tercio; luces y elementos secundarios lo equilibran
@@ -646,6 +646,86 @@ Ahora son 99 operadores y 27 plantillas. Las nuevas son **Pieza mecanizada**, **
 
 Plantillas: **Giroide en esfera**, **Celosía del Viaje**, **Esponja de Menger**, **Columna retorcida**,
 **Escultura de ruido**, **Octaedros plegados** y **Bloque del Flythrough**.
+
+## Catálogo ampliado: formas procedurales
+
+La varita ya no elige solo entre recetas fijas: la mayoría de las veces **escribe un programa nuevo**. Una
+**Forma procedural** (`shape.type = 'forma'`) es un árbol de operadores del motor guardado como JSON en
+`shape.program` (`{ op, p, k }`: operador, parámetros e hijos en el orden de sus entradas). El compilador lo
+convierte en una función GLSL propia por programa, así que cada forma es un shader distinto, no otro valor del
+mismo.
+
+**Operadores nuevos** (`engine/ops/shapes.ts`, 112 operadores en total):
+- Primitivas: cápsula, cono truncado, prisma hexagonal, eslabón, cruz 3D y superelipsoide (de estrella a cubo).
+- Dominio: doblar (arco), repetición polar (coronas, pétalos), girar en el tiempo, ondular (ondas viajeras) y flotar.
+- Combinar y deformar: pulso entre formas (A → B → A en bucle) y capas de cebolla.
+
+**Gramática** (`engine/program.ts`, `randomProgram`). Profundidad de 2 a 5 niveles, con:
+- Hojas: primitivas, giroides, Menger, células de Worley, y las 11 geometrías del Viaje fractal recortadas por
+  un sólido.
+- Transformaciones: torsión, arco, corona, retícula, simetrías, pliegue kaliset, rotación, giro animado,
+  estiramiento, ondulación, flotación, erosión por ruido Perlin, Simplex o Worley (animado o no), ondas, cáscaras y
+  cebollas abiertas por un corte.
+- Combinaciones: uniones suaves, tallas (resta de otra forma, de agujeros en corona, de una retícula de esferas o de
+  láminas), intersecciones, híbridos y latidos.
+
+Cada candidato se mide en la CPU antes de aceptarlo (`measureProgram`). La medida da:
+- el radio que lo contiene;
+- la cota de Lipschitz, con la que el trazador divide su paso para no atravesar la superficie;
+- el centro de masa, para recentrar el programa;
+- la ocupación;
+- el tamaño del GLSL;
+- una firma de ocupación de 64 bits.
+
+Se rechazan los vacíos, los macizos, los diminutos y los demasiado caros (más de 14 000 caracteres de GLSL).
+
+**Tres lecturas del mismo programa** (`formaGLSL`):
+- **Sólido 3D**: trazado por esferas con normales reales.
+- **Corte 2D**: un plano que deriva lentamente por dentro, con relieve en el borde.
+- **Halo**: la luz acumulada por el rayo al atravesarlo.
+
+Además, «Color por» puede ser luz, distancia al centro, bandas o profundidad.
+
+**Escena de forma** (`formScene`). Combina:
+- material holofoil, seda, vidrio, glow, sólido o Luz espacial (solo en corte), con sus ajustes sorteados dentro de
+  los rangos seguros;
+- cámara, encuadre y paleta;
+- a veces un aura del mismo programa en modo halo;
+- a veces un fondo prestado de Cosmos, Tejido, Seda o Viaje;
+- una animación lenta de cámara o del corte.
+
+Crisol también puede usar formas como objeto. Lo decide un flujo aleatorio propio, así que las plantillas de
+Crisol siguen siendo idénticas.
+
+**Varita.** «Cualquier estilo» sale como forma procedural un 55 % de las veces, como Crisol un 20 %, y como uno
+de los demás arquetipos el resto. Ese reparto se mueve con el gusto aprendido.
+
+Antes de mostrar una escena, «Generar» la compara con las 24 últimas. Compara sus rasgos (Jaccard) y, si son
+formas, sus firmas de ocupación. Si se parece demasiado, prueba con otra semilla (hasta seis).
+
+**Medido** con `test/diversity.ts`, sobre 300 tiradas. Una tirada se cuenta como «casi repetición» si se parece a
+alguna de las 10 anteriores.
+
+| | esqueletos distintos | dos tiradas con el mismo esqueleto | casi repeticiones |
+|---|---|---|---|
+| Antes | 119 | 2,3 % | 5,3 % |
+| Ahora | 244 | 0,64 % | 0,3 % |
+| Solo formas | 300 | 0,33 % (el mínimo posible con 300 tiradas: ninguna coincide) | 0 % |
+
+El esqueleto es el tipo, el material, la lectura y los operadores de cada capa, sin contar ningún número.
+
+**Editor.** En el inspector de una forma:
+- Se ve de qué está hecho el programa.
+- **Forma nueva** escribe otro.
+- **Variar** da un pariente: mismos operadores con otros valores y, a veces, una rama nueva.
+- **Abrir en el laboratorio** lo convierte en un grafo de nodos (`programToGraph`), que se exporta como malla `.glb`.
+
+`mutate` también varía los programas.
+
+**Coste.** La característica `forma` del modelo de coste es pasos × tamaño del programa, con peso provisional 0,25
+hasta recalibrarlo con mediciones. En calidad media y baja bajan los pasos y el glow.
+
+El runtime de página crece unos 38 KB, porque incluye los operadores de campo para compilar programas.
 
 ## Biblioteca
 

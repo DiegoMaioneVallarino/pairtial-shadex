@@ -4,6 +4,7 @@
  * node parameters are edited directly; every change recooks only what depends on it, cancelling the
  * previous cook. The result is shown in an orbit viewer and exported as .glb, .obj or the graph itself.
  */
+import { programToGraph, parseProgram, DEFAULT_PROGRAM } from '../engine/program';
 import * as en from '../engine';
 import type { Scene } from '../core/ir';
 import { MeshViewer } from './meshview';
@@ -27,7 +28,7 @@ const slug = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCa
 const fmt = (n: number) => n.toLocaleString('es');
 
 export interface GeoLabState { source: string; doc: en.GraphDoc | null; inspect?: string | null }
-export interface GeoLabOptions { scene: Scene; toast: (m: string) => void; cooker: en.Cooker; state: GeoLabState }
+export interface GeoLabOptions { scene: Scene; toast: (m: string) => void; cooker: en.Cooker; state: GeoLabState; /** source to load first ("forma:<layer id>"…) */ open?: string }
 
 export function buildGeometryLab(o: GeoLabOptions): { el: HTMLElement; dispose(): void } {
   const st = o.state;
@@ -68,13 +69,16 @@ export function buildGeometryLab(o: GeoLabOptions): { el: HTMLElement; dispose()
 
   // sources: templates, the journey layers of the open scene, or an imported document
   const journey = o.scene.layers.filter(l => en.graphFromViajeLayer(l));
+  const forms = o.scene.layers.filter(l => l.shape.type === 'forma');
+  const formDoc = (l: Scene['layers'][number]) => programToGraph(parseProgram(l.shape.program) ?? DEFAULT_PROGRAM, `${l.name} · malla`, l.shade.palette);
   const src = h('select', { class: 'sx-select', 'aria-label': 'Origen' },
     h('optgroup', { label: 'Plantillas' }, ...Object.entries(en.TEMPLATES).map(([k, t]) => h('option', { value: `tpl:${k}`, title: t.hint }, t.label))),
-    journey.length ? h('optgroup', { label: 'Desde mi escena' }, ...journey.map(l => h('option', { value: `viaje:${l.id}` }, `${l.name} (Viaje fractal)`))) : null,
+    journey.length || forms.length ? h('optgroup', { label: 'Desde mi escena' }, ...journey.map(l => h('option', { value: `viaje:${l.id}` }, `${l.name} (Viaje fractal)`)), ...forms.map(l => h('option', { value: `forma:${l.id}` }, `${l.name} (Forma procedural)`))) : null,
     h('option', { value: 'importado', disabled: true }, 'Grafo o modelo importado'), h('option', { value: 'editado', disabled: true }, 'Grafo editado')) as HTMLSelectElement;
   const load = (key: string) => {
     if (key.startsWith('tpl:')) st.doc = en.template(key.slice(4));
     else if (key.startsWith('viaje:')) { const l = o.scene.layers.find(x => x.id === key.slice(6)); st.doc = l ? en.graphFromViajeLayer(l) : null; }
+    else if (key.startsWith('forma:')) { const l = o.scene.layers.find(x => x.id === key.slice(6)); st.doc = l ? formDoc(l) : null; }
     st.source = key; src.value = key; st.inspect = null; viewer.reframe = true; renderNodes(); schedule(0);
   };
   src.addEventListener('change', () => load(src.value));
@@ -268,6 +272,7 @@ export function buildGeometryLab(o: GeoLabOptions): { el: HTMLElement; dispose()
       h('button', { class: 'sx-btn', title: 'Un modelo .obj, .glb o .gltf: queda guardado dentro del grafo', onclick: () => model.click() }, 'Importar modelo'), model, instLabel, lodLabel));
   const el = h('div', { class: 'sx-geo' }, side, h('div', { class: 'sx-geo__main' }, stage, stats, warn));
   if (viewer.error) stats.textContent = viewer.error;
-  if (st.doc) { src.value = st.source; renderNodes(); schedule(0); } else load(journey.length ? `viaje:${journey[0].id}` : 'tpl:giroide');
+  if (o.open) load(o.open);
+  else if (st.doc) { src.value = st.source; renderNodes(); schedule(0); } else load(journey.length ? `viaje:${journey[0].id}` : forms.length ? `forma:${forms[0].id}` : 'tpl:giroide');
   return { el, dispose: () => { alive = false; ctrl?.abort(); clearTimeout(timer); clearTimeout(rangeTimer); viewer.dispose(); fview?.dispose(); } };
 }
