@@ -4,7 +4,8 @@ import * as en from '../src/shadex/engine';
 import { PRESETS } from '../src/shadex/core/presets';
 import { compile } from '../src/shadex/core/compiler';
 import { viajeGeo, VIAJE_GEO_INDEX, VIAJE_GEOS, VIAJE_GEO_REHASHED } from '../src/shadex/engine/ops/fields';
-import { P, TIME, toGLSL, toJS, toJSVec, usesTime, dot, vec3, type E } from '../src/shadex/engine/expr';
+import { P, TIME, toGLSL, toJS, toJSVec, usesTime, dot, vec3, glslGridIds, type E } from '../src/shadex/engine/expr';
+import { getGrid } from '../src/shadex/engine/gridstore';
 
 const R = 64;
 const gl = document.createElement('canvas').getContext('webgl2')!;
@@ -14,12 +15,21 @@ gl.bindTexture(gl.TEXTURE_2D, tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 
 gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
 gl.viewport(0, 0, R, R);
 const vs = `#version 300 es\nvoid main(){ vec2 v=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); gl_Position=vec4(v,0.,1.); }`;
+let gridsNow: string[] = [];
 function gpuSample(prelude: string, call: string, E: number, z: number): Float32Array | string {
   const fs = `#version 300 es\nprecision highp float;\nuniform vec3 iResolution; uniform float iTime;\nout vec4 o;\n${prelude}\nvoid main(){ vec2 uv=gl_FragCoord.xy/${R}.; vec3 p=vec3(mix(-${E.toFixed(4)},${E.toFixed(4)},uv.x),mix(-${E.toFixed(4)},${E.toFixed(4)},uv.y),${z.toFixed(4)}); o=vec4(${call},0.,0.,1.); }`;
   const mk = (t: number, s: string) => { const sh = gl.createShader(t)!; gl.shaderSource(sh, s); gl.compileShader(sh); return sh; };
   const pr = gl.createProgram()!, f = mk(gl.FRAGMENT_SHADER, fs);
   if (!gl.getShaderParameter(f, gl.COMPILE_STATUS)) return gl.getShaderInfoLog(f) ?? 'compile error';
   gl.attachShader(pr, mk(gl.VERTEX_SHADER, vs)); gl.attachShader(pr, f); gl.linkProgram(pr); gl.useProgram(pr);
+  // sampled grids (mesh → field): one 3D float texture each, read with texelFetch
+  gridsNow.forEach((id, k) => {
+    const g = getGrid(id)!, S = g.n + 1, t = gl.createTexture()!;
+    gl.activeTexture(gl.TEXTURE1 + k); gl.bindTexture(gl.TEXTURE_3D, t);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.R32F, S, S, S, 0, gl.RED, gl.FLOAT, g.data);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.uniform1i(gl.getUniformLocation(pr, `sxg${k}`), 1 + k);
+  });
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   const out = new Float32Array(R * R * 4); gl.readPixels(0, 0, R, R, gl.RGBA, gl.FLOAT, out);
   return out.filter((_, i) => i % 4 === 0);
@@ -39,7 +49,7 @@ function compare(name: string, prelude: string, call: string, cpu: (x: number, y
   const res: unknown[] = [];
   // 1 every field operator inside the templates, plus the noise field
   // a scalar expression (time 0.7 when it is animated)
-  const scalar = (name: string, e: E, E_: number) => { const tm = usesTime(e); const fn = toJS(e); res.push(compare(name, toGLSL(e, 'F'), tm ? 'F(p,0.7)' : 'F(p)', (x, y, z) => fn(x, y, z, 0.7), E_)); };
+  const scalar = (name: string, e: E, E_: number) => { gridsNow = glslGridIds(e); const tm = usesTime(e); const fn = toJS(e); res.push(compare(name, toGLSL(e, 'F'), tm ? 'F(p,0.7)' : 'F(p)', (x, y, z) => fn(x, y, z, 0.7), E_)); };
   for (const [k, t] of Object.entries(en.TEMPLATES)) {
     const d = t.make(); const s = d.nodes.find(n => n.op === 'malla.superficie'); if (!s) continue;
     const src = s.inputs!.campo as en.Link;
@@ -65,6 +75,10 @@ function compare(name: string, prelude: string, call: string, cpu: (x: number, y
   }
   const rot = (await new en.Cooker().cook(en.graph('v', [{ id: 'c', op: 'vec.vortice', params: { fuerza: 1 } }, { id: 'r', op: 'vec.rotacional', inputs: { flujo: en.ln('c') } }, { id: 'd', op: 'vec.divergencia', inputs: { flujo: en.ln('r') } }], 'd'))).value as en.FieldValue;
   scalar('divergencia del rotacional de un vórtice', rot.at(P), 1.5);
+  // mesh → field: the sampled grid read the same way on both sides
+  const mf = (await new en.Cooker().cook(en.graph('m', [{ id: 't', op: 'geo.toro', params: { mayor: 1, menor: 0.3 } }, { id: 'f', op: 'campo.desdeMalla', params: { resolucion: 40 }, inputs: { malla: en.ln('t') } }, { id: 's', op: 'sdf.esfera', params: { radio: 0.6 } }, { id: 'u', op: 'comb.union', params: { suavidad: 0.3 }, inputs: { campos: [en.ln('f'), en.ln('s')] } }], 'u'))).value as en.FieldValue;
+  scalar('campo desde malla (toro) fundido con una esfera', mf.at(P), 1.8);
+  gridsNow = [];
   // 2 journey geometries vs the original shader code
   const shader = compile(PRESETS.espejo(), 'export').source;
   VIAJE_GEOS.forEach((label, k) => {

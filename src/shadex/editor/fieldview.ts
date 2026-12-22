@@ -6,7 +6,8 @@
  *  - sampled grids: the same, read from a 3D texture
  * Animated fields (they read `time`) play in real time.
  */
-import { toGLSL, toJS, toJSVec, usesTime, P, resetExprTable } from '../engine/expr';
+import { toGLSL, toJS, toJSVec, usesTime, P, resetExprTable, glslGridIds } from '../engine/expr';
+import { getGrid } from '../engine/gridstore';
 import type { FieldValue, GridValue, VFieldValue } from '../engine/types';
 
 export type SliceAxis = 'xy' | 'xz' | 'yz';
@@ -90,6 +91,9 @@ export class FieldView {
     this.raf = requestAnimationFrame(loop);
   }
   private dirty = true;
+  /** sampled grids the current field reads (mesh → field): bound as 3D textures sxg0, sxg1… */
+  private gridIds: string[] = [];
+  private gridTex: WebGLTexture[] = [];
   get animated() { return !!this.src && this.src.kind !== 'grid' && this.src.animated && this.playing; }
   get isAnimatedField() { return !!this.src && this.src.kind !== 'grid' && this.src.animated; }
   get range(): [number, number] { return this.src?.range ?? [0, 1]; }
@@ -105,6 +109,7 @@ export class FieldView {
     if (vec) { const fn = toJSVec(e), out = new Float64Array(3); this.sampleSlice(v.extent, (x, y, z) => { fn(x, y, z, 0, out); const m = Math.hypot(out[0], out[1], out[2]); lo = Math.min(lo, m); hi = Math.max(hi, m); }); }
     else { const fn = toJS(e); this.sampleSlice(v.extent, (x, y, z) => { const d = fn(x, y, z, 0); if (isFinite(d)) { lo = Math.min(lo, d); hi = Math.max(hi, d); } }); }
     const glsl = toGLSL(e, 'F');
+    this.gridIds = glslGridIds(e);
     resetExprTable();
     this.src = { kind: vec ? 'vfield' : v.sdf ? 'sdf' : 'field', glsl, animated, extent: v.extent, range: [isFinite(lo) ? lo : 0, isFinite(hi) ? hi : 1] };
     this.pos = Math.max(-v.extent, Math.min(v.extent, this.pos));
@@ -134,6 +139,14 @@ export class FieldView {
   }
   private build() {
     const gl = this.gl, s = this.src; if (!gl || !s) return;
+    for (const t of this.gridTex) gl.deleteTexture(t);
+    this.gridTex = (s.kind === 'grid' ? [] : this.gridIds).map(id => {
+      const g = getGrid(id)!, S = g.n + 1, t = gl.createTexture()!;
+      gl.bindTexture(gl.TEXTURE_3D, t);
+      gl.texImage3D(gl.TEXTURE_3D, 0, gl.R32F, S, S, S, 0, gl.RED, gl.FLOAT, g.data);
+      gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      return t;
+    });
     let body: string;
     if (s.kind === 'grid') {
       const g = s.grid, look = `texture(uGrid,(p/uExt)*.5+.5)`;
@@ -168,6 +181,7 @@ export class FieldView {
     gl.uniform1f(u('uPos'), this.pos); gl.uniform1i(u('uAxis'), this.axis === 'xy' ? 0 : this.axis === 'xz' ? 1 : 2);
     gl.uniform2f(u('uRange'), s.range[0], s.range[1]);
     if (s.kind === 'grid' && this.tex) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_3D, this.tex); gl.uniform1i(u('uGrid'), 0); }
+    this.gridTex.forEach((t, k) => { gl.activeTexture(gl.TEXTURE1 + k); gl.bindTexture(gl.TEXTURE_3D, t); gl.uniform1i(u(`sxg${k}`), 1 + k); });
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     this.dirty = false;
     this.onInfo?.(time ? `t = ${time.toFixed(1)} s` : '');

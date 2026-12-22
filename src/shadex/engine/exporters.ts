@@ -1,3 +1,4 @@
+import { decimate } from './decimate';
 /**
  * Geometry exporters: binary glTF 2.0 (.glb) and Wavefront OBJ. Plus a small GLB reader used by the tests
  * to check that what we write is what a viewer will read.
@@ -9,7 +10,11 @@ const ARRAY_BUFFER = 34962, ELEMENT_ARRAY_BUFFER = 34963, FLOAT = 5126, UINT = 5
 /** sRGB → linear, because glTF vertex colours and base colour factors are linear */
 const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 
-export interface GLBOptions { /** export copies as real GPU instances (EXT_mesh_gpu_instancing) when the mesh has them */ instances?: boolean }
+export interface GLBOptions {
+  /** export copies as real GPU instances (EXT_mesh_gpu_instancing) when the mesh has them */ instances?: boolean;
+  /** extra levels of detail, as fractions of the triangles (e.g. [0.4, 0.1]): MSFT_lod, viewers without it show the full mesh */
+  lods?: number[];
+}
 /** per-vertex tangents (xyz, handedness w) from UVs: what normal maps need */
 export function computeTangents(P: Float32Array, N: Float32Array, uv: Float32Array, I: Uint32Array): Float32Array {
   const n = P.length / 3, t1 = new Float64Array(n * 3), t2 = new Float64Array(n * 3);
@@ -65,6 +70,7 @@ export function toGLB(m: Mesh, name = 'Shadex', opts: GLBOptions = {}): Uint8Arr
   if (geo.indices.length) prim.indices = add(geo.indices, ELEMENT_ARRAY_BUFFER, { componentType: UINT, count: geo.indices.length, type: 'SCALAR' });
   const node: Record<string, unknown> = { mesh: 0, name };
   const nodes: Record<string, unknown>[] = [node], meshes: Record<string, unknown>[] = [];
+  let sceneNodes: number[] | null = null;
   const extra: Record<string, unknown> = {};
   if (inst) {
     const k = inst.trs.length / 10, T = new Float32Array(k * 3), R = new Float32Array(k * 4), S = new Float32Array(k * 3);
@@ -86,10 +92,29 @@ export function toGLB(m: Mesh, name = 'Shadex', opts: GLBOptions = {}): Uint8Arr
       nodes.push({ mesh: 1, name: `${name} base` });
     }
   }
+  if (!inst && opts.lods?.length && geo.indices.length) {
+    // each level: its own mesh and node, referenced from the main node, not placed in the scene
+    const ids: number[] = [];
+    for (const r of opts.lods) {
+      const red = decimate(geo, Math.max(8, Math.round((geo.indices.length / 3) * r)));
+      const rc = red.points.P.data.length / 3, a: Record<string, number> = {};
+      a.POSITION = add(red.points.P.data, ARRAY_BUFFER, { componentType: FLOAT, count: rc, type: 'VEC3', min, max });
+      a.NORMAL = add(red.points.N.data, ARRAY_BUFFER, { componentType: FLOAT, count: rc, type: 'VEC3' });
+      if (red.points.Cd) a.COLOR_0 = add(Float32Array.from(red.points.Cd.data, lin), ARRAY_BUFFER, { componentType: FLOAT, count: rc, type: 'VEC3' });
+      if (red.points.uv) a.TEXCOORD_0 = add(Float32Array.from(red.points.uv.data, (x, i) => (i % 2 ? 1 - x : x)), ARRAY_BUFFER, { componentType: FLOAT, count: rc, type: 'VEC2' });
+      meshes.push({ name: `${name} LOD${ids.length + 1}`, primitives: [{ attributes: a, indices: add(red.indices, ELEMENT_ARRAY_BUFFER, { componentType: UINT, count: red.indices.length, type: 'SCALAR' }), material: 0, mode: 4 }] });
+      ids.push(nodes.length);
+      nodes.push({ mesh: meshes.length, name: `${name}_LOD${ids.length}` });
+    }
+    node.extensions = { MSFT_lod: { ids } };
+    node.extras = { MSFT_screencoverage: [...opts.lods.map(r => r * 0.5), 0] };
+    extra.extensionsUsed = ['MSFT_lod'];
+    sceneNodes = [0];
+  }
   const base = (m.detail.baseColor as number[] | undefined) ?? [1, 1, 1, 1];
   const json = {
     asset: { version: '2.0', generator: 'Shadex Open Procedural Engine' }, ...extra,
-    scene: 0, scenes: [{ nodes: nodes.map((_, i) => i) }], nodes,
+    scene: 0, scenes: [{ nodes: sceneNodes ?? nodes.map((_, i) => i) }], nodes,
     meshes: [{ name, primitives: [prim] }, ...meshes],
     materials: [{ name: `${name} material`, doubleSided: !geo.indices.length, pbrMetallicRoughness: { baseColorFactor: [lin(base[0]), lin(base[1]), lin(base[2]), base[3] ?? 1], metallicFactor: (m.detail.metallic as number) ?? 0, roughnessFactor: (m.detail.roughness as number) ?? 0.5 } }],
     accessors, bufferViews, buffers: [{ byteLength: offset }],

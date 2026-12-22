@@ -228,12 +228,14 @@ export function buildGeometryLab(o: GeoLabOptions): { el: HTMLElement; dispose()
   const exportMesh = async (kind: 'glb' | 'obj') => {
     if (!last || !st.doc) return;
     const name = slug(st.doc.name);
-    const data = kind === 'glb' ? en.toGLB(last, st.doc.name, { instances: instOpt.checked && !!last.instances }) : new TextEncoder().encode(en.toOBJ(last, name));
+    const data = kind === 'glb' ? en.toGLB(last, st.doc.name, { instances: instOpt.checked && !!last.instances, lods: lodOpt.checked && !(instOpt.checked && last.instances) ? [0.35, 0.1] : undefined }) : new TextEncoder().encode(en.toOBJ(last, name));
     const r = await saveBinary(`${name}.${kind}`, data);
     o.toast(r.status === 'saved' ? `Guardado: ${r.as}` : r.status === 'declined' ? 'Descarga cancelada' : 'No se pudo descargar aquí');
   };
   const instOpt = h('input', { type: 'checkbox', onchange: () => { instOpt.dataset.touched = '1'; } }) as HTMLInputElement;
   const instLabel = h('label', { class: 'sx-check sx-geo__inst', hidden: true, title: 'Las copias van como instancias de GPU (EXT_mesh_gpu_instancing): archivo mucho más ligero; Blender, three.js y Babylon lo leen' }, instOpt, 'Copias como instancias');
+  const lodOpt = h('input', { type: 'checkbox' }) as HTMLInputElement;
+  const lodLabel = h('label', { class: 'sx-check', title: 'Dos versiones reducidas (35 % y 10 % de los triángulos) dentro del mismo .glb, con la extensión MSFT_lod; los visores que no la conocen muestran la completa' }, lodOpt, 'Niveles de detalle');
   const model = h('input', { type: 'file', accept: '.obj,.glb,.gltf', hidden: true, onchange: async (e: Event) => {
     const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return;
     if (f.size > 40 * 1024 * 1024) { o.toast('El modelo pesa más de 40 MB: redúcelo antes de importarlo'); return; }
@@ -263,7 +265,7 @@ export function buildGeometryLab(o: GeoLabOptions): { el: HTMLElement; dispose()
       h('button', { class: 'sx-btn', onclick: () => void exportMesh('obj') }, '.obj'),
       h('button', { class: 'sx-btn', title: 'El documento del grafo: se puede volver a abrir aquí o cocinar sin editor', onclick: () => void exportGraph() }, 'Grafo .json'),
       h('button', { class: 'sx-btn', onclick: () => file.click() }, 'Importar grafo'), file,
-      h('button', { class: 'sx-btn', title: 'Un modelo .obj, .glb o .gltf: queda guardado dentro del grafo', onclick: () => model.click() }, 'Importar modelo'), model, instLabel));
+      h('button', { class: 'sx-btn', title: 'Un modelo .obj, .glb o .gltf: queda guardado dentro del grafo', onclick: () => model.click() }, 'Importar modelo'), model, instLabel, lodLabel));
   const el = h('div', { class: 'sx-geo' }, side, h('div', { class: 'sx-geo__main' }, stage, stats, warn));
   if (viewer.error) stats.textContent = viewer.error;
   if (st.doc) { src.value = st.source; renderNodes(); schedule(0); } else load(journey.length ? `viaje:${journey[0].id}` : 'tpl:giroide');

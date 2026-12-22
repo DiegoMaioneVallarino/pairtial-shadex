@@ -1,3 +1,4 @@
+import { gridGLSL, gridSampler } from './gridstore';
 /**
  * Expression IR: a field is written ONCE as a typed expression DAG and emitted to two backends:
  *  - GLSL (vector code, for the GPU preview and the shader export)
@@ -63,6 +64,8 @@ export const clamp = (x: Arg, lo: Arg, hi: Arg): E => { const a = lift(x); retur
 export const mix = (x: Arg, y: Arg, t: Arg): E => { const a = lift(x), b = lift(y), c = lift(t); if (c.t !== 'f') throw new Error('expr: mix con t vectorial'); return node('mix', a.t !== 'f' ? a.t : b.t, [a, b, c]); };
 export const length = (x: E): E => (x.t === 'f' ? abs(x) : un('length', x, 'f'));
 export const dot = (x: E, y: E): E => { if (x.t !== y.t) throw new Error('expr: dot de tipos distintos'); return node('dot', 'f', [x, y]); };
+/** value of a stored sampled grid at p (see gridstore) */
+export const gridAt = (id: string, p: E): E => { if (p.t !== 'v3') throw new Error('gridAt necesita un vec3'); return node('grid', 'f', [p], undefined, id); };
 export const vec2 = (x: Arg, y: Arg): E => node('vec', 'v2', [lift(x), lift(y)]);
 export const vec3 = (x: Arg, y: Arg, z: Arg): E => node('vec', 'v3', [lift(x), lift(y), lift(z)]);
 /** swizzle: 'x', 'xz', 'yzx'… */
@@ -103,6 +106,8 @@ const GT: Record<ET, string> = { f: 'float', v2: 'vec2', v3: 'vec3' };
 export function toGLSL(root: E, name: string): string {
   const { refs, seq } = order(root);
   const names = new Map<number, string>(), lines: string[] = [];
+  const gridIndex = new Map<string, number>();
+  for (const e of seq) if (e.op === 'grid' && !gridIndex.has(e.s!)) gridIndex.set(e.s!, gridIndex.size);
   const usesTime = seq.some(e => e.op === 'in' && e.s === 'time');
   const ref = (e: E): string => names.get(e.id) ?? expr(e);
   let curT: ET = 'f';
@@ -121,6 +126,7 @@ export function toGLSL(root: E, name: string): string {
       case 'swz': return `${a}.${e.s}`;
       case 'clamp': case 'mix': return `${e.op}(${a},${e.op === 'mix' ? wide(e.a[1], b) : b},${c})`.replace(`${e.op}(${a},`, `${e.op}(${wide(e.a[0], a)},`);
       case 'pow': return `pow(${wide(e.a[0], a)},${wide(e.a[1], b)})`;
+      case 'grid': return `sxgf${gridIndex.get(e.s!)}(${a})`;
       case 'min': case 'max': case 'mod': case 'step': case 'dot':
         // GLSL wants the vector first for min/max/mod with a scalar
         if ((e.op === 'min' || e.op === 'max') && e.a[0].t === 'f' && e.a[1].t !== 'f') return `${e.op}(${b},${a})`;
@@ -138,7 +144,8 @@ export function toGLSL(root: E, name: string): string {
     names.set(e.id, n);
   }
   if (root.t === 'v2') throw new Error('toGLSL: raíz vec2 no soportada');
-  return `${GT[root.t]} ${name}(vec3 p${usesTime ? ',float time' : ''}){\n${lines.join('\n')}\n  return ${expr(root)};\n}`;
+  const gridCode = [...gridIndex].map(([id, k]) => gridGLSL(id, k)).join('\n');
+  return `${gridCode}${gridCode ? '\n' : ''}${GT[root.t]} ${name}(vec3 p${usesTime ? ',float time' : ''}){\n${lines.join('\n')}\n  return ${expr(root)};\n}`;
 }
 
 /** compiled CPU evaluator: (x, y, z, time) → value */
@@ -150,10 +157,14 @@ const H = {
   cl: (x: number, a: number, b: number) => (x < a ? a : x > b ? b : x),
   st: (e: number, x: number) => (x < e ? 0 : 1),
 };
+let lastGridRefs: string[] = [];
+/** grids read by the last toJSSource call, in GR[] order */
+export const jsGridRefs = () => lastGridRefs;
 export function toJSSource(root: E): string {
   if (root.t === 'v2') throw new Error('toJS: raíz vec2 no soportada');
   const { refs, seq } = order(root);
   const comps = new Map<number, string[]>(), lines: string[] = [];
+  const gridRefs: string[] = [];
   let k = 0;
   const C = (e: E) => comps.get(e.id)!;
   const each = (e: E, f: (i: number) => string) => Array.from({ length: DIM[e.t] }, (_, i) => f(i));
@@ -188,6 +199,7 @@ export function toJSSource(root: E): string {
       case 'dot': { const a = C(A[0]), b = C(A[1]); return [`(${a.map((x, i) => `${x}*${b[i]}`).join('+')})`]; }
       case 'vec': return A.map(x => C(x)[0]);
       case 'swz': { const c = C(A[0]); return [...e.s!].map(ch => c['xyz'.indexOf(ch)]); }
+      case 'grid': { const c = C(A[0]); if (!gridRefs.includes(e.s!)) gridRefs.push(e.s!); return [`GR[${gridRefs.indexOf(e.s!)}](${c[0]},${c[1]},${c[2]})`]; }
     }
     throw new Error('op desconocida ' + e.op);
   };
@@ -203,6 +215,7 @@ export function toJSSource(root: E): string {
       comps.set(e.id, nm);
     } else comps.set(e.id, c);
   }
+  lastGridRefs = gridRefs;
   if (root.t === 'v3') { const c = C(root); return `${lines.join('\n')}\nout[0]=${c[0]};out[1]=${c[1]};out[2]=${c[2]};return out;`; }
   return `${lines.join('\n')}\nreturn ${C(root)[0]};`;
 }
@@ -212,15 +225,19 @@ export function toJSVec(root: E): VecFn {
   if (root.t !== 'v3') throw new Error('toJSVec: la raíz debe ser vec3');
   const body = toJSSource(root);
   // eslint-disable-next-line no-new-func
-  return new Function('H', `const {fr,md,mx,cl,st}=H;return function(p0,p1,p2,tm,out){tm=tm||0;\n${body}\n};`)(H) as VecFn;
+  const GR = jsGridRefs().map(gridSampler);
+  return new Function('H', 'GR', `const {fr,md,mx,cl,st}=H;return function(p0,p1,p2,tm,out){tm=tm||0;\n${body}\n};`)(H, GR) as VecFn;
 }
+/** ids of the grids an expression reads, in the order of its GLSL uniforms sxg0, sxg1… */
+export const glslGridIds = (root: E): string[] => { const ids: string[] = []; for (const e of order(root).seq) if (e.op === 'grid' && !ids.includes(e.s!)) ids.push(e.s!); return ids; };
 /** does the expression read `time`? */
 export const usesTime = (root: E) => order(root).seq.some(e => e.op === 'in' && e.s === 'time');
 export function toJS(root: E): FieldFn {
   if (root.t !== 'f') throw new Error('toJS: la raíz debe ser escalar');
   const body = toJSSource(root);
   // eslint-disable-next-line no-new-func
-  return new Function('H', `const {fr,md,mx,cl,st}=H;return function(p0,p1,p2,tm){tm=tm||0;\n${body}\n};`)(H) as FieldFn;
+  const GR = jsGridRefs().map(gridSampler);
+  return new Function('H', 'GR', `const {fr,md,mx,cl,st}=H;return function(p0,p1,p2,tm){tm=tm||0;\n${body}\n};`)(H, GR) as FieldFn;
 }
 /** number of distinct nodes: a rough complexity measure */
 export const exprSize = (root: E) => order(root).seq.length;

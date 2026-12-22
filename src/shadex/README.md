@@ -592,6 +592,50 @@ La geometría ya no solo nace de campos: se construye y se edita directamente, c
 Ahora son 83 operadores en once familias y 21 plantillas. Las nuevas son **Jarrón con relieve**, **Bloque de
 paneles**, **Erizo de conos**, **Columna salomónica** y **Lámpara loft**.
 
+## Geometría avanzada (Fase IV)
+
+Mallas, campos y atributos ya se combinan en cualquier dirección.
+
+- **Malla → campo** (`sdfmesh.ts`, `bvh.ts`): distancia con signo a una malla cerrada.
+  - La distancia es exacta al triángulo más cercano, con un BVH.
+  - El signo sale de la paridad de rayos en los tres ejes, por mayoría, así que un agujero pequeño no lo voltea.
+  - En una esfera, el error máximo es 0,01 con celda de 0,05, y el signo es correcto en 400 de 400 puntos.
+  - En superficies abiertas, el campo puede ser sin signo y con grosor.
+  - El campo se guarda como rejilla (`gridstore.ts`) y entra en las expresiones con un nodo propio. Se lee igual en
+    CPU y GPU (`texelFetch` y la misma interpolación trilineal), con un error de ~5e-7 entre ambos.
+  - Así, un modelo importado admite unión suave, desplazamiento por ruido, pliegues, flujos… Además: campo desde
+    cualquier rejilla.
+- **Booleanas de mallas**:
+  - **Exacta**: CSG con árboles BSP sin recursión. Al soldar, los puntos que quedan a un pelo se unifican y se
+    reparan las uniones en T, así que el resultado queda cerrado por índices. Las caras de B quedan en el grupo
+    `de_b`.
+    - Caja menos caja = 7,000000; unión de cajas solapadas = 12; caja con taladro = valor exacto del prisma.
+    - Lente de dos esferas: error del 0,7 %.
+  - **Por campo**: robusta, con fusión suave, pero rehace la malla.
+- **Subdivisión** (`subdiv.ts`): Catmull-Clark (cualquier polígono → cuadriláteros) y Loop (triángulos).
+  - Trabaja sobre la topología soldada, así que las costuras de UV no se pliegan.
+  - UV y color se llevan por esquina.
+  - Las aristas más agudas que un ángulo se conservan: un cubo con aristas vivas sigue midiendo 1.
+- **Remallar por vóxeles** (campo → Surface Nets → suavizado → reducción opcional) y **relajar** sobre la
+  superficie (los puntos vuelven a la malla original por BVH).
+- **Chaflán** de todas las aristas de una malla cerrada: un cubo pasa a 6 + 12 + 8 = 26 caras. **Dar grosor**: lámina
+  → sólido (0,4 exacto) o sólido → hueco.
+- **Deformadores de malla**: torcer (conserva el volumen), estrechar (da el tronco exacto), doblar, y jaula FFD de
+  Bernstein movida por un campo vectorial o por azar.
+- **Transferir atributos** por el punto más cercano de otra superficie (interpolación baricéntrica).
+- **Fractura Voronoi**: celdas convexas recortadas por bisectores e intersecadas con la malla de forma exacta.
+  - Los trozos son cerrados y suman el volumen original (diferencia de 1e-4).
+  - Llevan el atributo `pieza`, y las caras de corte el grupo `interior`.
+  - Con «Color por pieza», un tono por trozo.
+- **Superficie desde puntos** (Hoppe 1992): distancia al plano tangente de los K vecinos más cercanos.
+  - Las zonas sin puntos cerca toman el signo de su región por inundación.
+  - Con 3000 puntos de una esfera, el volumen sale con un error inferior al 5 %.
+- **Niveles de detalle en el `.glb`** (`MSFT_lod`): dos versiones reducidas (35 % y 10 %) referenciadas desde el
+  nodo principal. Los visores que no conocen la extensión muestran la completa.
+
+Ahora son 99 operadores y 27 plantillas. Las nuevas son **Pieza mecanizada**, **Criatura de subdivisión**,
+**Esfera fracturada**, **Malla fundida con campos**, **Lámina doblada** y **Superficie desde puntos**.
+
 **Laboratorio de geometría** (botón «Geometría» en el editor):
 - Elige una plantilla, una capa de Viaje fractal de tu escena o un grafo importado. Los parámetros de cada
   nodo salen de su contrato.

@@ -39,7 +39,7 @@ for (const url of ['http://localhost:8765/index.html?preset=blank', 'http://loca
   if (url.includes('mock')) console.log('downloads.save called:', await pg.evaluate(() => window.__saved));
   // delete second card (two clicks)
   const n0 = await pg.locator('.sx-modal .sx-xcard').count();
-  await pg.click('.sx-modal .sx-xcard >> nth=1 >> .sx-chip[title="Eliminar"]'); await pg.click('.sx-modal .sx-xcard >> nth=1 >> .sx-chip:has-text("¿Eliminar?")'); await pg.waitForTimeout(400);
+  await pg.click('.sx-modal .sx-xcard >> nth=1 >> .sx-chip[title="Eliminar"]'); await pg.click('.sx-modal .sx-xcard >> nth=1 >> .sx-chip:has-text("¿Eliminar?")'); for (let w = 0; w < 30 && await pg.locator('.sx-modal .sx-xcard').count() === n0; w++) await pg.waitForTimeout(100);
   console.log('cards before/after delete:', n0, await pg.locator('.sx-modal .sx-xcard').count());
   if (!url.includes('mock')) {
     // reload: persists in IndexedDB

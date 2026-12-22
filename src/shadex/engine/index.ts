@@ -15,6 +15,7 @@ import './ops/grid';
 import './ops/flow';
 import './ops/geometry';
 import './ops/edit';
+import './ops/advanced';
 import './ops/scene';
 import { graph, ln, hash, type GraphDoc, type GNode } from './graph';
 import { VIAJE_GEOS, VIAJE_GEO_INDEX } from './ops/fields';
@@ -26,6 +27,11 @@ export * from './graph';
 export { toGLB, toOBJ, readGLB, computeTangents, type GLBOptions } from './exporters';
 export { parseOBJ, parseGLTF, parseModel, toBase64, fromBase64 } from './importers';
 export { decimate } from './decimate';
+export { csg } from './csg';
+export { catmullClark, loop } from './subdiv';
+export { meshToSDF, meshExtent } from './sdfmesh';
+export { buildBVH, closestPoint, rayHits } from './bvh';
+export { glslGridIds } from './expr';
 export { buildMesh, facesOf, faceCount, eulerCharacteristic, mergeMeshes, GROUP } from './geo';
 export { parsePoints, formatPoints } from './curvemath';
 export { surfaceNets, taubin, inspectMesh, compileField, compileVField, sampleLattice, extractSurface, latticeSampler, type MeshReport } from './mesh';
@@ -237,6 +243,61 @@ export const TEMPLATES: Record<string, { label: string; hint: string; make: () =
       { id: 'material', op: 'malla.material', params: { rugosidad: 0.25, metalico: 0.1 }, inputs: { malla: ln('color') } });
     return graph('Lámpara loft', nodes, 'material');
   } },
+  /* Phase IV: advanced geometry ------------------------------------------------------------ */
+  pieza: { label: 'Pieza mecanizada', hint: 'Bloque achaflanado con dos taladros por booleana exacta; las caras del corte llevan su propio color', make: () => graph('Pieza mecanizada', [
+    { id: 'bloque', op: 'geo.caja', params: { x: 1.6, y: 0.8, z: 1.6, div: 1 } },
+    { id: 'chaflan', op: 'geo.biselar', params: { ancho: 0.06 }, inputs: { malla: ln('bloque') } },
+    { id: 'taladro', op: 'geo.cilindro', params: { radio: 0.36, radioArriba: 0.36, alto: 2, lados: 64 } },
+    { id: 'resta1', op: 'geo.booleana', params: { operacion: 'Resta (A − B)' }, inputs: { a: ln('chaflan'), b: ln('taladro') } },
+    { id: 'eje', op: 'geo.cilindro', params: { radio: 0.18, radioArriba: 0.18, alto: 2.4, lados: 48 } },
+    { id: 'tumbar', op: 'geo.transformar', params: { rz: 90 }, inputs: { malla: ln('eje') } },
+    { id: 'resta2', op: 'geo.booleana', params: { operacion: 'Resta (A − B)' }, inputs: { a: ln('resta1'), b: ln('tumbar') } },
+    { id: 'color', op: 'atrib.colorPorPieza', params: { atributo: 'grupo:de_b', grupo: 'de_b', paleta: ['#5d6673', '#8d96a3', '#aab3bf'], colorGrupo: '#d08a4c' }, inputs: { malla: ln('resta2') } },
+    { id: 'material', op: 'malla.material', params: { metalico: 0.85, rugosidad: 0.3 }, inputs: { malla: ln('color') } },
+  ], 'material') },
+  criatura: { label: 'Criatura de subdivisión', hint: 'Caja con caras extruidas al azar y suavizada con Catmull-Clark: el modelado por subdivisión clásico', make: () => graph('Criatura de subdivisión', [
+    { id: 'caja', op: 'geo.caja', params: { x: 1.2, y: 1.2, z: 1.2, div: 2 } },
+    { id: 'azar', op: 'geo.grupo', params: { nombre: 'brazos', modo: 'Aleatorio', fraccion: 0.3 }, inputs: { malla: ln('caja') } },
+    { id: 'extruir', op: 'geo.extruir', params: { grupo: 'brazos', distancia: 0.42, inset: 0.28, repetir: 2 }, inputs: { malla: ln('azar') } },
+    { id: 'subdividir', op: 'geo.subdividir', params: { niveles: 3 }, inputs: { malla: ln('extruir') } },
+    { id: 'color', op: 'malla.color', params: { modo: 'Orientación', paleta: ['#24113a', '#7c4dbe', '#f5d2ff'], contraste: 1.3 }, inputs: { malla: ln('subdividir') } },
+    { id: 'material', op: 'malla.material', params: { rugosidad: 0.35 }, inputs: { malla: ln('color') } },
+  ], 'material') },
+  rotura: { label: 'Esfera fracturada', hint: 'Fractura Voronoi en catorce trozos cerrados, separados desde el centro; el interior de cada corte tiene su color', make: () => graph('Esfera fracturada', [
+    { id: 'esfera', op: 'geo.esfera', params: { radio: 1, filas: 24, columnas: 48 } },
+    { id: 'fractura', op: 'geo.fracturar', params: { trozos: 14, separacion: 0.18 }, inputs: { malla: ln('esfera') } },
+    { id: 'color', op: 'atrib.colorPorPieza', params: { atributo: 'pieza', grupo: 'interior', paleta: ['#0e3b5c', '#2f8fbf', '#9fe0f2'], colorGrupo: '#f3e6cf' }, inputs: { malla: ln('fractura') } },
+    { id: 'material', op: 'malla.material', params: { rugosidad: 0.4 }, inputs: { malla: ln('color') } },
+  ], 'material') },
+  fusion: { label: 'Malla fundida con campos', hint: 'Un toro de malla convertido en campo de distancia, fundido con una esfera y empujado por ruido: mallas y campos en el mismo grafo', make: () => graph('Malla fundida con campos', [
+    { id: 'toro', op: 'geo.toro', params: { mayor: 1, menor: 0.28, lados: 24, anillos: 64 } },
+    { id: 'inclinar', op: 'geo.transformar', params: { rx: 65 }, inputs: { malla: ln('toro') } },
+    { id: 'campo', op: 'campo.desdeMalla', params: { resolucion: 56 }, inputs: { malla: ln('inclinar') } },
+    { id: 'esfera', op: 'sdf.esfera', params: { radio: 0.62 } },
+    { id: 'union', op: 'comb.union', params: { suavidad: 0.35 }, inputs: { campos: [ln('campo'), ln('esfera')] } },
+    { id: 'ruido', op: 'def.desplazar', params: { amplitud: 0.06, frecuencia: 4 }, inputs: { campo: ln('union') } },
+    { id: 'superficie', op: 'malla.superficie', params: { resolucion: 112 }, inputs: { campo: ln('ruido') } },
+    { id: 'color', op: 'malla.color', params: { modo: 'Oclusión', paleta: ['#1c0f08', '#b86b3c', '#ffe7c7'] }, inputs: { malla: ln('superficie') } },
+    { id: 'material', op: 'malla.material', params: { rugosidad: 0.45 }, inputs: { malla: ln('color') } },
+  ], 'material') },
+  lamina: { label: 'Lámina doblada', hint: 'Un plano puesto en pie, torcido y doblado, al que se le da grosor', make: () => graph('Lámina doblada', [
+    { id: 'plano', op: 'geo.rejilla', params: { x: 0.9, z: 2.6, nx: 12, nz: 40 } },
+    { id: 'enpie', op: 'geo.transformar', params: { rx: 90 }, inputs: { malla: ln('plano') } },
+    { id: 'torcer', op: 'geo.torcer', params: { angulo: 160 }, inputs: { malla: ln('enpie') } },
+    { id: 'doblar', op: 'geo.doblar', params: { angulo: 70 }, inputs: { malla: ln('torcer') } },
+    { id: 'grosor', op: 'geo.solidificar', params: { grosor: 0.05, lado: 'Centrado' }, inputs: { malla: ln('doblar') } },
+    { id: 'normales', op: 'geo.normales', params: { corte: 50 }, inputs: { malla: ln('grosor') } },
+    { id: 'color', op: 'malla.color', params: { modo: 'Altura', paleta: ['#0c2a2a', '#2fa39a', '#e7fff7'] }, inputs: { malla: ln('normales') } },
+    { id: 'material', op: 'malla.material', params: { metalico: 0.3, rugosidad: 0.3 }, inputs: { malla: ln('color') } },
+  ], 'material') },
+  reconstruida: { label: 'Superficie desde puntos', hint: 'Cinco mil puntos con normal tomados de un toro y reconstruidos como superficie cerrada', make: () => graph('Superficie desde puntos', [
+    { id: 'toro', op: 'geo.toro', params: { mayor: 1, menor: 0.4, lados: 32, anillos: 64 } },
+    { id: 'puntos', op: 'puntos.dispersar', params: { cantidad: 5000 }, inputs: { malla: ln('toro') } },
+    { id: 'reconstruir', op: 'puntos.reconstruir', params: { resolucion: 72 }, inputs: { puntos: ln('puntos') } },
+    { id: 'suavizar', op: 'malla.suavizar', params: { pasadas: 2 }, inputs: { malla: ln('reconstruir') } },
+    { id: 'color', op: 'malla.color', params: { modo: 'Orientación', paleta: ['#2a1b0b', '#d9a441', '#fff6dc'] }, inputs: { malla: ln('suavizar') } },
+    { id: 'material', op: 'malla.material', params: { rugosidad: 0.4 }, inputs: { malla: ln('color') } },
+  ], 'material') },
 };
 export const template = (k: string) => TEMPLATES[k].make();
 /** a graph that imports a model kept inside the document */
