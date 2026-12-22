@@ -16,13 +16,14 @@ import { traitWeight, traits, type Taste } from './taste';
 import { INFL_CURVES, type InflCurve, type InflChannel } from './ir';
 import './escenaPresets';
 import { ESCENA_PROGRAMS, parseEscena } from './escena';
-import { randomProgram, describeProgram, mutateProgram, nudgeProgram, parseProgram, hamming, buildField, type ProgNode } from '../engine/program';
-import { P, toJS } from '../engine/expr';
+import { randomProgram, describeProgram, mutateProgram, nudgeProgram, parseProgram, hamming, buildField, measureProgram, type ProgNode } from '../engine/program';
+import { P, toJS, toJSVec, type E } from '../engine/expr';
 import { auxOf } from '../engine/aux';
 
-export type Archetype = 'escena' | 'forma' | 'orbe' | 'fibras' | 'luz' | 'cosmos' | 'objeto3d' | 'viaje' | 'tejido' | 'crisol' | 'seda' | 'vidrio' | 'volumen' | 'liquido' | 'simbolo' | 'claro';
+export type Archetype = 'collage' | 'escena' | 'forma' | 'orbe' | 'fibras' | 'luz' | 'cosmos' | 'objeto3d' | 'viaje' | 'tejido' | 'crisol' | 'seda' | 'vidrio' | 'volumen' | 'liquido' | 'simbolo' | 'claro';
 export const ARCHETYPES: { id: Archetype; label: string; hint: string }[] = [
   { id: 'crisol', label: 'Crisol (híbridos)', hint: 'Capas de familias distintas que se influyen entre sí: resultados nuevos e impredecibles' },
+  { id: 'collage', label: 'Mezcla de escenas', hint: 'Varias escenas programables a la vez: un mundo (túnel, nebulosa, retícula, anillos…), un objeto que vive en él y a veces una luz encima' },
   { id: 'escena', label: 'Escena programable', hint: 'Una escena trazada entera: túneles en vuelo, nebulosas de espacio plegado, jardines fractales, objetos en órbita o bandas de vidrio sobre un suelo, con un programa y unos módulos nuevos cada vez' },
   { id: 'forma', label: 'Forma procedural', hint: 'Un programa nuevo de operadores cada vez: primitivas, torsiones, pliegues, repeticiones, ruidos y metamorfosis, en 3D, en corte o como halo' },
   { id: 'fibras', label: 'Fibras', hint: 'Fibración de Hopf y nudos en 3D' },
@@ -156,11 +157,12 @@ export function generate(seed = newSeed(), archetype?: Archetype): Scene {
   const r = rng(seed);
   // "any style" lands on a hybrid a third of the time
   // "any style": procedural forms half of the time (their space is practically endless), hybrids a fifth
-  const we = 0.3 * traitWeight(taste, 'arch:escena'), wf = 0.38 * traitWeight(taste, 'arch:forma'), wc = 0.14 * traitWeight(taste, 'arch:crisol'), u = archetype ? 0 : r() * (we + wf + wc + 0.18);   // no draw when the archetype is given: seeds keep reproducing
-  const kind: Archetype = archetype ?? (u < we ? 'escena' : u < we + wf ? 'forma' : u < we + wf + wc ? 'crisol' : wpick(r, ARCHETYPES.filter(a => !['crisol', 'forma', 'escena'].includes(a.id)).map(a => a.id), a => `arch:${a}`));
+  const wm = 0.12 * traitWeight(taste, 'arch:collage'), we = 0.28 * traitWeight(taste, 'arch:escena'), wf = 0.3 * traitWeight(taste, 'arch:forma'), wc = 0.12 * traitWeight(taste, 'arch:crisol'), u = archetype ? 0 : r() * (wm + we + wf + wc + 0.18);   // no draw when the archetype is given: seeds keep reproducing
+  const kind: Archetype = archetype ?? (u < wm ? 'collage' : u < wm + we ? 'escena' : u < wm + we + wf ? 'forma' : u < wm + we + wf + wc ? 'crisol' : wpick(r, ARCHETYPES.filter(a => !['crisol', 'forma', 'escena', 'collage'].includes(a.id)).map(a => a.id), a => `arch:${a}`));
   if (kind === 'crisol') return crucible(seed);
   if (kind === 'forma') return formScene(seed);
   if (kind === 'escena') return escenaScene(seed);
+  if (kind === 'collage') return collageScene(seed);
   const tempo = r.range(0.7, 1.3);
   const aspect = 1.6;
   const dark = kind !== 'claro';
@@ -1018,9 +1020,153 @@ export function denseCoverage(prog: PN, cam: { ox: number; oy: number; dist: num
   } catch { return 0; }
 }
 
-export function escenaScene(seed = newSeed()): Scene {
+/* hybrids: geometry, camera, tracer and surface each borrowed from a different family ------------ */
+type Built = { node: PN; path?: PN; cam?: Record<string, number> };
+const FLY: Record<string, (r: Rng) => Built> = {
+  tubo: r => { const path = randomPath(r); return { node: nd('dom.camino', { seguridad: 0.8 }, [tunnelBody(r), path]), path }; },
+  burbujas: r => { const path = nd('camino.seno', { ax: r.range(-4, 4), fx: r.range(0.06, 0.16), ay: r.range(-3, 3), fy: r.range(0.06, 0.18), bx: r.range(-2, 2), by: r.range(-2, 2), a2: 0, deriva: 0 });
+    return { node: nd('dom.camino', { seguridad: 1 }, [nd('dom.cosenoidal', { a: r.range(0.25, 0.55), b: r.range(0.7, 1.6), factor: 1.25 }, [nd('sdf.esfera', { radio: r.range(0.95, 1.1) })]), path]), path }; },
+  truchet: r => ({ node: nd('sdf.truchet3d', { escala: 1, grosor: r.range(0.06, 0.14), potencia: r.pick([2, 4, 8]), semilla: r.int(0, 999) }), cam: { camX: 0, camY: 0, apego: 0 } }),
+  reticula: r => ({ node: nd('dom.plieguePlano', { eje: 'y', a: r.range(1.5, 3), c: r.range(1.8, 3.2) }, [nd('dom.cruzAsin', { a: r.range(0.3, 0.8), b: r.range(0.4, 1), amplitud: r.range(0.1, 0.3) }, [nd('sdf.barras', { periodo: r.range(0.8, 1.6), radio: r.range(0.02, 0.06) })])]), cam: { camX: 0.5, camY: 0, apego: 0 } }),
+  anillos: r => { const pR = r.range(1.5, 4); return { node: nd('sdf.anillos', { periodoR: pR, cicloR: r.range(0.1, 0.3), periodoZ: r.range(0.5, 1.6), ciclo: r.range(0.4, 0.8), cicloAmp: r.range(0, 0.3), cicloVel: 0.3, sectores: r.int(3, 10), giro: r.range(0.1, 0.5), tope: 0.25 }), cam: { camX: 0, camY: -pR * r.range(0.1, 0.3), apego: 0 } }; },
+};
+const OBJ: Record<string, (r: Rng) => PN> = {
+  poliedro: r => nd('sdf.poliedro', { tipo: r.pick([3, 4, 5]), u: r.range(0, 1), v: r.range(0, 1), w: r.range(0.2, 1), tamano: 1.4, arista: r.range(0.002, 0.02), vertice: r.range(0.01, 0.05), aristas: r.pick(['sí', 'no']) }),
+  cupula: r => nd('dom.escalar', { s: 0.6 }, [nd('sdf.geodesica', { subdiv: r.range(1.5, 4), subdivAmp: 0, altura: 2, ondaAltura: r.range(0, 0.3), grosor: r.range(0.1, 1), separacion: r.range(0.005, 0.03), frecOnda: r.range(5, 30), velOnda: r.range(2, 8), redondeo: 0.05, esquina: 0.1 })]),
+  forma: r => randomProgram(r, { depth: [2, 3], maxCost: 7000 }).program,
+  giroide: r => nd('comb.interseccion', { suavidad: 0.03 }, [nd('sdf.giroide', { escala: r.range(2, 5), grosor: r.range(0.05, 0.2), extension: 3 }), nd('sdf.esfera', { radio: 1.2 })]),
+  truchet: r => nd('comb.interseccion', { suavidad: 0.02 }, [nd('dom.escalar', { s: r.range(0.25, 0.5) }, [nd('sdf.truchet3d', { escala: 1, grosor: r.range(0.08, 0.15), potencia: r.pick([2, 4, 8]), semilla: r.int(0, 99) })]), nd('sdf.esfera', { radio: 1.2 })]),
+  burbujas: r => nd('comb.interseccion', { suavidad: 0.05 }, [nd('dom.escalar', { s: r.range(0.3, 0.6) }, [nd('dom.cosenoidal', { a: 0.39, b: 1.09, factor: 1.33 }, [nd('sdf.esfera', { radio: 1.025 })])]), nd('sdf.superelipsoide', { radio: 1.2, forma: r.pick([2, 3, 6]) })]),
+  barras: r => nd('comb.interseccion', { suavidad: 0.02 }, [nd('dom.escalar', { s: r.range(0.25, 0.5) }, [nd('dom.cruzAsin', { a: 0.5, b: 0.7, amplitud: 0.25 }, [nd('sdf.barras', { periodo: 1, radio: r.range(0.05, 0.12) })])]), nd('sdf.esfera', { radio: 1.2 })]),
+};
+/** is the flying camera in free space all along the first seconds? */
+function flightClear(prog: { forma: PN; camino?: PN }, p: Record<string, number>): boolean {
+  try {
+    const f = toJS(buildField(prog.forma).at(P));
+    const pn = prog.camino ?? pathOfProg(prog.forma);
+    const pv = pn ? toJSVec((buildField(pn) as unknown as { at: (e: E) => E }).at(P)) : null;
+    const o = new Float64Array(3);
+    for (let t = 0; t <= 14; t += 1.75) {
+      const Q = t * (p.velocidad ?? 1) + (p.tirones ?? 0) * Math.sin(t * 0.6);
+      const w = pv ? pv(0, 0, Q, t, o) : o.fill(0);
+      const x = w[0] * (p.apego ?? 1) + (p.camX ?? 0), y = w[1] * (p.apego ?? 1) + (p.camY ?? 0);
+      if (!(f(x, y, Q, t) > 0.04)) return false;
+    }
+    return true;
+  } catch { return false; }
+}
+function pathOfProg(n: PN): PN | undefined {
+  if (n.op === 'dom.camino' && n.k?.[1]) return n.k[1];
+  for (const c of n.k ?? []) { const x = pathOfProg(c); if (x) return x; }
+  return undefined;
+}
+function hybridScene(r: Rng, tempo: number): { prog: { forma: PN; camino?: PN }; params: Record<string, number>; fin: Partial<Scene['finish']>; title: string } {
+  const surface = () => ({
+    patron: wpk(r, [[1, 2], [2, 2], [3, 1], [4, 1], [5, 1.2], [6, 0.8], [0, 1]] as [number, number][], () => ''),
+    colorPor: r.pick([0, 0, 1, 2, 3, 5, 6]), metrica: r.int(0, 2), entorno: r.int(0, 4), escala: r.range(1, 5), sectores: r.pick([0, 0, 4, 6, 8]),
+    escalaU: r.range(2, 7), escalaV: r.range(0.8, 2.5), deformacion: r.range(0, 0.15), animPatron: r.range(0.3, 1), relieve: r.range(0.3, 1.3), rugosidad: r.range(0.3, 1.2), bisel: r.range(0, 1.2),
+    junta: r.range(0.05, 0.2), juntaLuz: r.range(0, 1.5), destellos: r.range(0, 1.2), ondas: 0, niveles: r.int(3, 6), coloreadas: r.range(0.3, 0.7),
+    tono: r.range(-0.5, 0.5), variedad: r.range(0.4, 1.2), blanco: r.range(0, 0.4), especular: r.range(0.8, 2.5), brilloEsp: r.range(20, 80), fresnel: r.range(0.6, 1.2), entornoInt: r.range(0.5, 1.2),
+    dispersion: r.range(0, 0.3), pelicula: r.chance(0.3) ? r.range(0.3, 1) : 0, temperatura: r.range(0, 1), oclusion: r.chance(0.5) ? r.range(0.3, 1) : 0, cargas: r.chance(0.3) ? r.range(0.3, 1.2) : 0,
+    brilloMarcha: r.chance(0.4) ? r.range(0.3, 1.2) : 0,
+  });
+  const mode = wpk(r, [['vuelo', 1.2], ['objeto', 1.4], ['nebulosa', 0.8]] as [string, number][], () => '');
+  if (mode === 'objeto') {
+    const ka = r.pick(Object.keys(OBJ)), kb = r.pick(Object.keys(OBJ).filter(k => k !== ka));
+    const a = OBJ[ka](r), b = OBJ[kb](r);
+    const mv = (n: PN) => nd('dom.mover', { x: r.range(-0.5, 0.5), y: r.range(-0.4, 0.4), z: r.range(-0.4, 0.4) }, [nd('dom.escalar', { s: r.range(0.55, 0.85) }, [n])]);
+    let body = wpk(r, [
+      [() => nd('comb.union', { suavidad: r.range(0.05, 0.3) }, [mv(a), mv(b)]), 2],
+      [() => nd('comb.interseccion', { suavidad: r.range(0, 0.1) }, [a, b]), 1.2],
+      [() => nd('comb.resta', { suavidad: r.range(0, 0.08) }, [a, nd('dom.escalar', { s: r.range(0.6, 0.9) }, [b])]), 1.2],
+      [() => nd('comb.pulso', { velocidad: r.range(0.3, 1), fase: 0 }, [a, b]), 1],
+      [() => nd('comb.mezcla', { t: r.range(0.3, 0.7) }, [a, b]), 0.8],
+    ] as [() => PN, number][], () => '')();
+    if (r.chance(0.35)) body = nd('dom.turbulencia', { octavas: r.int(1, 3), frecuencia: r.range(0.6, 1.5), amplitud: r.range(0.05, 0.2), velocidad: r.range(0.2, 0.6), compensar: true }, [body]);
+    body = nd('dom.girar', { eje: 'y', velocidad: r.range(0.1, 0.35) * sgn(r) }, [nd('dom.rotarEje', { ex: r.range(-1, 1), ey: 1, ez: r.range(-1, 1), angulo: r.range(-3, 3), oscila: r.range(0, 0.4), velocidad: r.range(0.2, 0.6) }, [body])]);
+    const info = measureProgram(body, 30000);
+    const R = info?.radius ?? 1.5, lip = info?.lip ?? 2;
+    const tr = 0;   // glass bounces need a true distance (polyhedra have their own family)
+    const params: Record<string, number> = {
+      ...surface(), camara: 0, trazado: tr, coords: 0, luzModo: 0, acabado: r.pick([0, 1, 1, 2, 3]), suelo: r.chance(0.3) ? 1 : 0,
+      yaw: r.range(-3, 3), pitch: r.range(0.1, 0.5), giro: 0, distancia: R * 2.6, focal: 1.1, orto: 0,
+      pasos: 100, paso: Math.min(0.9, 0.85 / lip), alcance: R * 6, umbral: 0.0008, fondo: 0, niebla: 0, resplandor: 0, pulsos: 0,
+      luzX: r.range(-0.8, 0.8), luzY: r.range(0.4, 1), luzZ: -r.range(0.3, 0.9), difuso: r.range(1, 1.5), relleno: 0.3, cielo: r.range(0.6, 1.2), sombras: r.range(0.5, 1), sombraSuave: r.range(0.03, 0.1),
+      sueloY: -R * 1.02, sueloEscala: r.range(1.5, 4), rebotes: r.int(2, 5), ior: r.range(0.8, 1.05), esferaInterior: 0, brilloAristas: r.range(0.3, 1.2), absorcion: r.range(0.5, 1.5),
+    };
+    return { prog: { forma: body }, params, fin: { tonemap: r.range(0.5, 1), tonemapMode: r.chance(0.4) ? 1 : 0, vignette: r.range(0.1, 0.3) }, title: `${ka[0].toUpperCase() + ka.slice(1)} × ${kb}` };
+  }
+  // flying through: a space to fly in, plus something from another family living in it
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const kf = r.pick(Object.keys(FLY));
+    const base = FLY[kf](r);
+    let forma = base.node, extra = '';
+    if (r.chance(0.6)) {
+      const kx = r.pick(Object.keys(FLY).filter(k => k !== kf && k !== 'tubo' && k !== 'burbujas'));
+      const add = FLY[kx](r).node;
+      forma = kf === 'tubo' || kf === 'burbujas'
+        ? nd('comb.union', { suavidad: r.range(0, 0.2) }, [forma, nd('dom.escalar', { s: r.range(0.5, 1) }, [add])])
+        : nd(r.pick(['comb.union', 'comb.mezcla']), { suavidad: r.range(0, 0.2), t: r.range(0.3, 0.7) }, [forma, add]);
+      extra = ` × ${kx}`;
+    }
+    if (r.chance(0.15)) forma = nd('dom.cosenoidal', { a: r.range(0.15, 0.3), b: r.range(0.3, 0.8), factor: 1 }, [forma]) as PN;
+    const translucent = mode === 'nebulosa';
+    const params: Record<string, number> = {
+      ...surface(), camara: 1, trazado: translucent ? 1 : 0, coords: kf === 'tubo' ? 1 : 0, luzModo: 1, acabado: kf === 'anillos' && !extra ? r.pick([1, 3, 4, 4]) : r.pick([0, 1, 2, 2, 3]),
+      velocidad: r.range(0.6, 2) * tempo, tirones: r.range(0, 0.4), apego: 1, oblicua: r.range(0, 0.6), alabeo: r.range(0, 0.6), alabeoV: r.range(0.2, 0.6), cabeceo: r.range(0, 0.2), focal: r.range(0.6, 1.1), ojoPez: r.range(0, 0.4),
+      pasos: translucent ? 80 : 110, paso: 0.8, alcance: 40, umbral: 0.001, fondo: 1,
+      luzX: r.range(-0.6, 0.6), luzY: r.range(0.3, 1), luzZ: r.range(-0.3, 2), vaiven: r.range(0, 1), difuso: r.range(0.9, 1.4), relleno: r.range(0.2, 0.5), sombras: r.range(0.4, 1), sombraSuave: 0.06,
+      niebla: r.range(0.02, 0.09), nieblaAnim: r.range(0, 1), pulsos: r.chance(0.5) ? r.range(0.3, 1.2) : 0, pulsoFrec: r.range(0.1, 0.8), pulsoVel: r.range(1, 5), resplandor: r.range(0, 1.2),
+      translucidez: r.range(0.5, 0.8), atravesar: r.range(0, 1), brillo: r.range(0.5, 1.3), nucleo: r.range(0, 1.5), oscurecer: r.range(0.1, 0.35),
+      ...base.cam,
+    };
+    if (translucent) params.colorPor = r.pick([5, 2, 0, 1]);
+    const prog = { forma, ...(base.path ? {} : {}) };
+    if (translucent || flightClear(prog, params)) {
+      const fin: Partial<Scene['finish']> = translucent ? { linear: r.chance(0.5) ? 0 : 0.6, tonemap: r.range(0, 0.4), grain: 0.03 } : r.chance(0.5) ? { tonemap: 1, tonemapMode: 1, vignette: r.range(0.2, 0.4) } : { tonemap: 0.8, vignette: r.range(0.15, 0.3) };
+      return { prog, params, fin, title: `${kf[0].toUpperCase() + kf.slice(1)}${extra}` };
+    }
+  }
+  return hybridFallback(r);
+}
+const hybridFallback = (r: Rng) => ({ prog: { forma: FLY.tubo(r).node }, params: { camara: 1, trazado: 0, coords: 1, patron: 1, luzModo: 1, velocidad: 1.2, apego: 1, pasos: 100, paso: 0.8, alcance: 30, fondo: 1, niebla: 0.08 } as Record<string, number>, fin: {}, title: 'Túnel' });
+
+/* scene mixer: several programmable scenes stacked (a world, an object living in it, a light over both) */
+export function collageScene(seed = newSeed()): Scene {
+  const r = rng('collage:' + seed);
+  const bg = escenaScene(`${seed}:mundo`, r.pick([['tunel'], ['nebulosa'], ['burbujas'], ['reticula'], ['anillos'], ['truchet'], ['pantalla'], ['hibrido']]));
+  const anims: Scene['anims'] = { ...bg.anims };
+  const layers: Layer[] = [...bg.layers];
+  const fg = escenaScene(`${seed}:objeto`, r.pick([['objeto'], ['cupula'], ['jardin'], ['objeto', 'cupula']]));
+  const fl = adopt(fg, fg.layers[0], anims);
+  fl.shape.params.fondo = 0; fl.shape.params.suelo = 0;
+  const focus = third(r, 1.6);
+  fl.transform = { ...fl.transform, x: r.chance(0.5) ? 0 : focus.x * 0.5, y: r.chance(0.5) ? 0 : focus.y * 0.4, scale: r.range(0.7, 1.15) };
+  fl.name = `${fl.name} (sobre ${bg.layers[0].name})`;
+  layers.push(fl);
+  // a light layer over both: caustics, a procedural form's halo, or a texture
+  const over = r.pick(['causticas', 'forma', 'ninguna', 'causticas']);
+  if (over === 'causticas') {
+    const cs = escenaScene(`${seed}:luz`, ['pantalla']);
+    const cl = adopt(cs, cs.layers[0], anims);
+    cl.shape.params.patron = 5; cl.shape.params.colorPor = 5; cl.shape.params.escala = r.range(0.4, 1); cl.shade.palette = ['#000000', ...cl.shade.palette.slice(1)] as Layer['shade']['palette'];
+    cl.blend = r.pick(['add', 'screen'] as const); cl.opacity = +r.range(0.25, 0.55).toFixed(2); cl.name = 'Luz de agua';
+    layers.push(cl);
+  } else if (over === 'forma') {
+    const fs = formScene(`${seed}:halo`);
+    const f = fs.layers.find(l => l.shape.type === 'forma');
+    if (f) { const nl = adopt(fs, f, anims); nl.shape.params.reading = 2; nl.blend = 'add'; nl.opacity = +r.range(0.4, 0.8).toFixed(2); nl.transform = { ...fl.transform, scale: fl.transform.scale * r.range(1.2, 1.6) }; layers.splice(1, 0, nl); }
+  }
+  const s: Scene = { ...bg, name: `Mezcla · ${seed}`, layers, anims, meta: { seed, archetype: 'collage' } };
+  // stay playable: fewer steps everywhere before anything else
+  for (let k = 0; k < 8 && sceneCost(s) > COST_BUDGET * 1.4; k++)
+    for (const l of s.layers) if (l.shape.type === 'escena' && l.shape.params.pasos > 40 && Math.round(l.shape.params.trazado) !== 2) l.shape.params.pasos = Math.max(40, Math.round(l.shape.params.pasos * 0.85));
+  return s;
+}
+
+export function escenaScene(seed = newSeed(), only?: string[]): Scene {
   const r = rng('escena:' + seed);
-  const kind = wpk(r, [['tunel', 3], ['nebulosa', 2.2], ['jardin', 1.6], ['objeto', 1.8], ['lamina', 1.6], ['poliedro', 1.6], ['cupula', 1.4], ['burbujas', 1.6], ['pantalla', 1.2], ['truchet', 1.2], ['anillos', 1.2]] as [string, number][], k => `escena:${k}`);
+  const kind = only?.length ? r.pick(only) : wpk(r, [['tunel', 3], ['nebulosa', 2.2], ['jardin', 1.6], ['objeto', 1.8], ['lamina', 1.6], ['poliedro', 1.6], ['cupula', 1.4], ['burbujas', 1.6], ['pantalla', 1.2], ['truchet', 1.2], ['anillos', 1.2], ['reticula', 1.2], ['hibrido', 3.5]] as [string, number][], k => `escena:${k}`);
   const pal = harmony(r, true);
   const palette = ramp(pal, 0, r);
   const tempo = r.range(0.7, 1.3);
@@ -1052,7 +1198,7 @@ export function escenaScene(seed = newSeed()): Scene {
     params = {
       camara: 1, trazado: 1, coords: 0, patron: 0, colorPor: wpk(r, [[4, 3], [1, 1.5], [2, 1], [0, 1]] as [number, number][], v => `escena:color:${v}`), entorno: 2, luzModo: 0, suelo: 0,
       velocidad: r.range(0.6, 1.5) * tempo, tirones: 0, apego: r.range(0, 0.5), alabeo: r.range(0.3, 1.2), alabeoV: r.range(0.4, 1.1), cabeceo: r.range(0, 0.25), focal: r.range(0.8, 1.3),
-      pasos: 80, alcance: 80, umbral: 0.001, translucidez: r.range(0.45, 0.8), brillo: r.range(0.7, 1.4), nucleo: r.range(0, 2), oscurecer: r.range(0.1, 0.4), fondo: 1,
+      pasos: 80, alcance: 80, umbral: 0.001, translucidez: r.range(0.45, 0.8), brillo: r.range(0.7, 1.4), nucleo: r.range(0, 2), oscurecer: r.range(0.1, 0.4), fondo: 1, pulsos: r.chance(0.25) ? r.range(0.3, 1) : 0, pulsoVel: r.range(0.5, 1.5), pulsoFrec: r.range(0.05, 0.3), dispersion: r.chance(0.3) ? r.range(0.3, 1) : 0,
       tono: r.range(-0.5, 0.5), variedad: r.range(0.3, 1.2),
     };
     fin = { linear: r.chance(0.6) ? 0 : 0.5, tonemap: r.range(0, 0.5), grain: 0.03 };
@@ -1171,6 +1317,19 @@ export function escenaScene(seed = newSeed()): Scene {
     };
     fin = { linear: 0, tonemap: 0, grain: 0.02 };
     title = 'Anillos';
+  } else if (kind === 'reticula') {
+    const lattice = nd('dom.plieguePlano', { eje: 'y', a: r.range(1.5, 3), c: r.range(1.8, 3.2) }, [nd('dom.cruzAsin', { a: r.range(0.3, 0.8), b: r.range(0.4, 1), amplitud: r.range(0.1, 0.4) }, [nd('sdf.barras', { periodo: r.range(0.7, 1.6), radio: r.range(0.006, 0.03) })])]);
+    prog = { forma: lattice, camino: nd('camino.seno', { ax: r.range(-1, 1), fx: r.range(0.1, 0.3), ay: -r.range(1, 2), fy: r.range(0.15, 0.35), a2: 0, deriva: 0 }) };
+    params = {
+      camara: 1, trazado: 1, colorPor: r.pick([5, 5, 2, 0]), entorno: 2, velocidad: r.range(1.2, 2.6) * tempo, tirones: 0, apego: 1, alabeo: r.range(0.3, 1), alabeoV: r.range(0.1, 0.3), cabeceo: r.range(0, 0.25), focal: r.range(0.8, 1.2),
+      pasos: 99, alcance: 80, umbral: 0.00033, translucidez: r.range(0.6, 0.8), atravesar: 1, brillo: r.chance(0.3) ? r.range(0.2, 0.6) : 0, nucleo: 0, oscurecer: 0, fondo: 1,
+      pulsos: r.range(0.6, 1.4), pulsoVel: r.range(0.5, 1.5), pulsoFrec: r.range(0.05, 0.2), dispersion: r.range(0, 1), variedad: r.range(0.8, 1.2), tono: 0,
+    };
+    fin = { linear: 0, tonemap: 0, grain: 0.02 };
+    title = 'Retícula de luz';
+  } else if (kind === 'hibrido') {
+    const h = hybridScene(r, tempo);
+    prog = h.prog; params = h.params; fin = h.fin; title = h.title; bgPlain = r.chance(0.6);
   } else {
     const curve = wpk(r, [
       [() => nd('sdf2.parabola', { ancho: r.range(0.25, 0.55), alto: r.range(0.1, 0.35) * sgn(r), grosor: r.range(0.1, 0.28), vancho: r.range(0, 0.12), valto: r.range(0, 1), vgrosor: r.range(0, 0.1), velocidad: r.range(0.2, 0.8) }), 2],

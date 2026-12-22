@@ -36,7 +36,7 @@ export const ESCENA_PRESETS: Record<string, () => Scene> = {
   espiralfractal: () => scene('Espiral fractal', '#000000', layer('Espiral fractal', 'espiral', ['#1d0b3a', '#3c7bd9', '#d9f1ff'], {
     camara: 1, trazado: 1, coords: 0, patron: 0, colorPor: 4, entorno: 2, luzModo: 0, suelo: 0,
     velocidad: 1, tirones: 0, apego: 0, alabeo: 1, alabeoV: 1, cabeceo: 0.15, focal: 1,
-    pasos: 80, alcance: 80, umbral: 0.001, translucidez: 0.6, brillo: 1, nucleo: 1, oscurecer: 0.3, fondo: 1, tono: 0, variedad: 0.6,
+    pasos: 80, alcance: 80, umbral: 0.001, translucidez: 0.6, brillo: 1, nucleo: 1, oscurecer: 0.3, fondo: 1, tono: 0, variedad: 0.6, pulsos: 0, dispersion: 0,
   }), { linear: 0, grain: 0 }),
 
   musgofractal: () => scene('Musgo fractal', '#0b170b', layer('Musgo fractal', 'musgo', ['#305729', '#4f7d32', '#80a241'], {
@@ -92,6 +92,18 @@ export const ESCENA_PRESETS: Record<string, () => Scene> = {
     velocidad: 1, tirones: 0, apego: 0, camX: 0, camY: -1, alabeo: 0, cabeceo: 0, focal: 0.8, oblicua: 0,
     pasos: 192, paso: 1, alcance: 80, umbral: 0.001, fondo: 1, variedad: 1, tono: 0, blanco: 1, niebla: 0, resplandor: 0, pulsos: 0,
   }), { linear: 0, grain: 0 }),
+
+  cubosmemoria: () => scene('Cubos de memoria', '#000000', layer('Cubos de memoria', 'causticas', ['#10182a', '#42669a', '#c8d8f0'], {
+    camara: 2, trazado: 4, coords: 0, patron: 6, colorPor: 0, escala: 1.6, animPatron: 0.6, relieve: 0, deformacion: 0, ondas: 0,
+    panGiro: 3.1416, panZoom: 0.31, panDistorsion: 0.14, panVel: 0.125, panOnda: 0.625,
+  }), { linear: 0, grain: 0 }),
+
+  reticulaluz: () => scene('Retícula de luz', '#000000', layer('Retícula de luz', 'reticula', ['#030303', '#1b7450', '#33e699'], {
+    camara: 1, trazado: 1, coords: 0, patron: 0, colorPor: 5, entorno: 2, luzModo: 0, suelo: 0,
+    velocidad: 2.0833, tirones: 0, apego: 1, alabeo: 1, alabeoV: 0.208, cabeceo: 0.2, focal: 1, oblicua: 0, camX: 0, camY: 0,
+    pasos: 99, alcance: 80, umbral: 0.00033, translucidez: 0.7, atravesar: 1, brillo: 0, nucleo: 0, oscurecer: 0, fondo: 1,
+    pulsos: 1, pulsoVel: 1.0417, pulsoFrec: 0.1, dispersion: 1, variedad: 1, tono: 0,
+  }), { linear: 0, grain: 0 }),
 };
 Object.assign(PRESETS, ESCENA_PRESETS);
 Object.assign(PRESET_LABELS, {
@@ -105,4 +117,6 @@ Object.assign(PRESET_LABELS, {
   causticas: 'Escena · Cáusticas de agua (patrón 2D)',
   truchet: 'Escena · Tentáculos de Truchet (oclusión por pasos)',
   anillosperiodicos: 'Escena · Anillos periódicos (color por pasos)',
+  cubosmemoria: 'Escena · Cubos de memoria (rejilla isométrica, esferas y píxeles)',
+  reticulaluz: 'Escena · Retícula de luz (vigas plegadas en capas, pulsos)',
 });

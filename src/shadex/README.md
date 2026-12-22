@@ -407,7 +407,7 @@ la semilla, en lugar de un comparador aleatorio que cada motor JavaScript resuel
 ## Generar y explorar
 
 `generate(seed?, archetype?)` crea una escena aleatoria pero coherente a partir de un **arquetipo**
-(`escena`, `forma`, `crisol`, `orbe`, `fibras`, `luz`, `cosmos`, `viaje`, `tejido`, `objeto3d`, `seda`, `vidrio`, `volumen`, `liquido`, `simbolo`, `claro`) y reglas fijas:
+(`collage`, `escena`, `forma`, `crisol`, `orbe`, `fibras`, `luz`, `cosmos`, `viaje`, `tejido`, `objeto3d`, `seda`, `vidrio`, `volumen`, `liquido`, `simbolo`, `claro`) y reglas fijas:
 
 - color: un tono base de familias agradables + una armonía (análoga, complementaria dividida, triádica, monocroma); el fondo siempre teñido por la paleta
 - composición: el elemento principal en un tercio; luces y elementos secundarios lo equilibran
@@ -727,6 +727,33 @@ plantilla en la galería:
 
 El camino senoidal acepta ahora términos cruzados. La varita tiene seis familias nuevas: poliedros de espejos,
 cúpulas, burbujas de vidrio, patrones en pantalla, Truchet y anillos.
+
+**Tercera tanda** (`engine/ops/escena3.ts`, 132 operadores):
+
+- **Pliegue en capas**, **torsión triangular** (asin∘sin) y **retícula de barras**. Juntas forman la plantilla
+  «Retícula de luz».
+- El trazado translúcido gana tres cosas:
+  - poder atravesar el interior;
+  - pulsos de luz que recorren el espacio;
+  - color por la intensidad acumulada, con torsión cromática.
+- **Patrón «Cubos isométricos»**: rejilla hexagonal con tres caras por celda, esferas que suben de un agujero y
+  píxeles 3D que parpadean y las reflejan (plantilla «Cubos de memoria»).
+- **Cámara de pantalla** para el trazado 2D: giro, zoom que respira, distorsión de lente y desplazamiento con
+  vaivén.
+
+**Híbridos y mezclas.** La varita combina ahora todo lo anterior:
+
+- **Escena híbrida**: geometría, cámara, trazado y superficie sacados de familias distintas.
+  - Objetos: dos piezas de familias diferentes (poliedro, cúpula, forma procedural, giroide, Truchet, burbujas,
+    retícula) unidas, intersecadas, talladas, mezcladas o latiendo entre sí. Se recorren con cualquier acabado y
+    patrón.
+  - Vuelos: un espacio para volar (túnel, burbujas, Truchet, retícula, anillos) habitado por otra familia.
+  - Antes de aceptar un vuelo se comprueba en la CPU que la cámara no atraviese nada durante el recorrido.
+- **Arquetipo «Mezcla de escenas»** (sale aproximadamente un 12 % de las veces):
+  - un mundo de fondo;
+  - un objeto que vive en él, encuadrado en un tercio;
+  - a veces una luz encima (cáusticas en modo suma o el halo de una forma procedural);
+  - si se pasa del presupuesto, se le quitan pasos de trazado.
 
 **Canales laterales** (`engine/aux.ts`): un operador marca la distancia que devuelve con datos extra (trampa de
 órbita, coordenadas de curva). Quien compila los encuentra bajo cualquier envoltura: escalas, uniones,

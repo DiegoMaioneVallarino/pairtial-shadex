@@ -21,6 +21,7 @@ import './ops/noise';
 import './ops/shapes';
 import './ops/escena';
 import './ops/escena2';
+import './ops/escena3';
 
 export interface ProgNode { op: string; p?: ParamValues; k?: ProgNode[] }
 

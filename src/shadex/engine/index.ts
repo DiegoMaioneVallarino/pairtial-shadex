@@ -19,6 +19,7 @@ import './ops/advanced';
 import './ops/shapes';
 import './ops/escena';
 import './ops/escena2';
+import './ops/escena3';
 import './ops/scene';
 import { graph, ln, hash, type GraphDoc, type GNode } from './graph';
 import { VIAJE_GEOS, VIAJE_GEO_INDEX } from './ops/fields';

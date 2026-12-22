@@ -118,6 +118,7 @@ function compare(name: string, prelude: string, call: string, cpu: (x: number, y
     ['cúpula geodésica', { op: 'sdf.geodesica', p: { subdivAmp: 0 } }, 2.4],
     ['mutación senoidal', { op: 'dom.cosenoidal', k: [{ op: 'sdf.esfera', p: { radio: 1.025 } }] }, 6],
     ['truchet 3D', { op: 'sdf.truchet3d' }, 3], ['anillos periódicos', { op: 'sdf.anillos' }, 6],
+    ['retícula de luz', { op: 'dom.plieguePlano', k: [{ op: 'dom.cruzAsin', k: [{ op: 'sdf.barras', p: { radio: 0.05 } }] }] }, 4],
   );
   for (const [label, prog, ext] of sceneCases) {
     const root = buildField(prog).at(P);

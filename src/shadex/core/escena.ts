@@ -44,7 +44,7 @@ export const ESCENA_PARAMS: ParamDef[] = [
   p('trazado', 'Trazado', 0, 5, 0, 1, { int: true, options: ['Sólido', 'Translúcido (luz acumulada)', 'Denso (acumula la trampa)', 'Lámina 2D en el espacio', 'Pantalla 2D (solo el patrón)', 'Vidrio con espejos interiores'], group: 'Módulos' }),
   p('acabado', 'Acabado del sólido', 0, 4, 0, 1, { int: true, options: ['Estudio (relieve y paneles)', 'Clásico (llave, cielo, contraluz)', 'Vidrio caliente', 'Oclusión por pasos', 'Conteo de pasos'], group: 'Módulos' }),
   p('coords', 'Coordenadas de superficie', 0, 2, 1, 1, { int: true, options: ['Espacio', 'Tubo (ángulo y profundidad)', 'Curva (a lo largo y a través)'], group: 'Módulos' }),
-  p('patron', 'Patrón', 0, 5, 1, 1, { int: true, options: ['Liso', 'Azulejos (Voronoi)', 'Ruido', 'Subdivisión', 'Bandas', 'Cáusticas (agua)'], group: 'Módulos' }),
+  p('patron', 'Patrón', 0, 6, 1, 1, { int: true, options: ['Liso', 'Azulejos (Voronoi)', 'Ruido', 'Subdivisión', 'Bandas', 'Cáusticas (agua)', 'Cubos isométricos (esferas y píxeles)'], group: 'Módulos' }),
   p('colorPor', 'Color por', 0, 7, 0, 1, { int: true, options: ['Patrón', 'Trampa de órbita', 'Profundidad', 'Normal', 'Espectro exp·sin', 'Intensidad del patrón', 'Posición', 'Caras y aristas del operador'], group: 'Módulos' }),
   p('entorno', 'Entorno', 0, 4, 0, 1, { int: true, options: ['Paneles de luz', 'Cielo con franjas', 'Oscuro', 'Caja de luz con sol', 'Textura de ruido'], group: 'Módulos' }),
   p('luzModo', 'Luz', 0, 1, 1, 1, { int: true, options: ['Sol (dirección)', 'Lámpara que viaja con la cámara'], group: 'Módulos' }),
@@ -81,6 +81,12 @@ export const ESCENA_PARAMS: ParamDef[] = [
   p('densidad', 'Escala de la densidad', 1, 20000, 3750, 1, { group: 'Trazado' }),
   p('fondo', 'Opacidad del fondo', 0, 1, 1, 0.01, { group: 'Trazado' }),
   p('brilloMarcha', 'Brillo acumulado al acercarse', 0, 4, 0, 0.01, { group: 'Trazado' }),
+  p('atravesar', 'Atravesar por dentro (translúcido)', 0, 1, 0, 0.01, { group: 'Trazado' }),
+  p('panZoom', 'Zoom que respira', 0, 1, 0, 0.01, { group: 'Pantalla' }),
+  p('panDistorsion', 'Distorsión de lente', 0, 1, 0, 0.001, { group: 'Pantalla' }),
+  p('panVel', 'Desplazamiento', -2, 2, 0, 0.001, { group: 'Pantalla' }),
+  p('panOnda', 'Vaivén del desplazamiento', 0, 4, 0, 0.01, { group: 'Pantalla' }),
+  p('panGiro', 'Giro de la pantalla', -3.1416, 3.1416, 0, 0.01, { angle: true, group: 'Pantalla' }),
   p('rebotes', 'Rebotes interiores', 1, 8, 6, 1, { int: true, group: 'Vidrio' }),
   p('ior', 'Índice de refracción', 0.5, 2, 0.9, 0.001, { group: 'Vidrio' }),
   p('esferaInterior', 'Esfera interior', 0, 3, 1, 0.01, { group: 'Vidrio' }),
@@ -161,6 +167,56 @@ float sxe_vn(vec2 w){
 }
 mat3 sxe_rotY(float a){ float c=cos(a),s=sin(a); return mat3(c,0.,-s,0.,1.,0.,s,0.,c); }
 mat3 sxe_rotX(float a){ float c=cos(a),s=sin(a); return mat3(1.,0.,0.,0.,c,s,0.,-s,c); }
+// isometric cubes on a hexagonal grid: a sphere that rises from a hole on each top face, blinking voxel
+// pixels on the sides reflecting it (after "Memory spheres": Shane's minimal hex grid)
+float sxe_h21(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
+float sxe_n2(vec2 f){ vec2 i=floor(f); f-=i; vec2 u=f*f*(3.-2.*f);
+  return mix(mix(sxe_h21(i),sxe_h21(i+vec2(1.,0.)),u.x),mix(sxe_h21(i+vec2(0.,1.)),sxe_h21(i+vec2(1.,1.)),u.x),u.y); }
+vec4 sxe_hex(vec2 p){ vec2 s=vec2(1.,1.7320508); vec4 hC=floor(vec4(p,p-vec2(.5,1.))/s.xyxy)+.5;
+  vec4 h=vec4(p-hC.xy*s,p-(hC.zw+.5)*s); return dot(h.xy,h.xy)<dot(h.zw,h.zw)?vec4(h.xy,hC.xy):vec4(h.zw,hC.zw+.5); }
+vec3 sxe_hexSqr(vec2 st,inout vec2 uf){
+  vec3 r; uf=vec2(st.x+st.y*1.73,st.x-st.y*1.73)-.5;
+  if(st.y>-abs(st.x)*.57777){ if(st.x>0.) r=vec3(fract(vec2(-st.x,(st.y+st.x/1.73)*.86)*2.),2.); else r=vec3(fract(vec2(st.x,(st.y-st.x/1.73)*.86)*2.),3.); }
+  else r=vec3(fract(uf+.5),1.);
+  return r;
+}
+vec4 sxe_isoSphere(vec4 hx,vec2 st,float sm,float t,vec3 BC){
+  float T=mod(t+sxe_h21(hx.zw*20.)*20.,20.);
+  float d=.4*((T<3.)?sin(T*.52):((T<6.)?1.:((T<9.)?sin((9.-T)*.52):0.)));
+  float y=.4*((T<4.)?sin((T-1.)*.52):((T<5.5)?1.:((T<8.5)?sin((8.5-T)*.52):0.)))-.06;
+  float f=(.9+sxe_n2(vec2(hx.x*50.+t*4.))*.3)*smoothstep(-.57,1.7,st.y-st.x);
+  vec4 R=mix(vec4(0.),vec4(BC*f,1.),smoothstep(d+sm,d-sm,length(st)));
+  R=mix(R,vec4(BC*.5,1.),smoothstep(sm,-sm,abs(length(st)-d)-.02)*smoothstep(0.,.02,d));
+  f=sxe_n2(hx.xy*vec2(12.,7.)+vec2(0.,t*-4.))*.25+.5;
+  R=mix(R,vec4(mix(BC*8.*f,vec3(.15,.1,.1),sin(T*.48-1.8))*(smoothstep(.1,.2,length(hx.xy+vec2(0.,y)))*.5+.5)*smoothstep(-.02,-.52,hx.y),1.),
+    smoothstep(.2+sm,.2-sm,length(hx.xy+vec2(0.,y)))*((st.y-st.x>0.)?1.:smoothstep(d-.02+sm,d-.02-sm,abs(length(st)))));
+  return R;
+}
+void sxe_isoPixel(float hh,float sm,vec2 st,vec2 s,float n,vec4 R,float t,vec3 BC,inout vec4 C){
+  st=vec2(st.x,1.-st.y);
+  vec2 lc=1.-fract(st*10.), id=floor(st*10.)+s;
+  float b=((4.-n)*2.2+.8)*.05, th=.05, T=mod(t+hh*20.,20.);
+  float d=((T<3.)?sin(T*.52):((T<6.5)?1.:((T<9.5)?sin((9.5-T)*.52):0.)));
+  float f=min((pow(sxe_n2(id*hh*n+t*(.75+sxe_h21(id)*.15)),8.)*2.+(sxe_n2(id*.2+t*(.5+hh*n)*.5)-.1))
+    *smoothstep(6.,2.,length(id-4.5))*((n==1.)?smoothstep(d*5.,d*5.+2.,length(id-4.5)+.5):1.),.95);
+  vec4 P=vec4(BC*(1.+hh*.75)*b,1.);
+  if(s==vec2(0.)) C=mix(P*.7,P*.9,step(0.,lc.x-lc.y));
+  vec2 m=s*2.-1.;
+  if(s.x!=s.y) C=mix(C,mix(P*.7,P*.9,step(lc.x-lc.y,0.)),step(lc.x+lc.y,f+f)*((m.y==-1.)?step(lc.x-lc.y+1.,1.):step(1.,lc.x-lc.y+1.)));
+  C=mix(C,P,smoothstep(f+sm*m.x,f-sm*m.x,lc.x)*smoothstep(f+sm*m.y,f-sm*m.y,lc.y));
+  C=mix(C,mix(P*(.4+(f+pow(f,2.))*4.),R,.25),smoothstep(f-(th-sm)*m.x,f-(th+sm)*m.x,lc.x)*smoothstep(f-(th-sm)*m.y,f-(th+sm)*m.y,lc.y));
+}
+vec4 sxe_iso(vec2 uv,float t,float sm,vec3 BC){
+  vec4 C=vec4(0.), hx=sxe_hex(uv); vec2 s=vec2(0.);
+  vec3 sqr=sxe_hexSqr(hx.xy,s);
+  float n=sqr.z, hh=sxe_h21(hx.zw*20.);
+  vec2 st=sqr.xy;
+  vec4 R=n==1.?sxe_isoSphere(hx,st-vec2(.5),sm,t,BC):n==2.?sxe_isoSphere(hx+vec4(0.,-.6,.5,.5),s+vec2(0.,1.),.01,t,BC):sxe_isoSphere(hx+vec4(0.,-.6,-.5,.5),s+vec2(0.,1.),.01,t,BC);
+  sxe_isoPixel(hh,sm,st,vec2(0.,0.),n,R,t,BC,C); sxe_isoPixel(hh,sm,st,vec2(1.,0.),n,R,t,BC,C);
+  sxe_isoPixel(hh,sm,st,vec2(0.,1.),n,R,t,BC,C); sxe_isoPixel(hh,sm,st,vec2(1.,1.),n,R,t,BC,C);
+  if(n==1.) C=mix(C,R,R.a);
+  return C;
+}
 // environments, looked up by a reflected direction (view space: z towards the viewer is -z)
 vec3 sxe_env(vec3 B,float mode,vec3 pa,vec3 pb,vec3 pc,float t){
   if(mode<.5){                                     // light panels (three soft boxes over a dim gradient)
@@ -417,7 +473,9 @@ function generate(name: string, prog: EscenaProgram, M: Record<string, number>):
         cc+=1./length(vec2(cp.x/(sin(ci.x+tn)/.005),cp.y/(cos(ci.y+tn)/.005)));
       }
       cc=1.17-pow(cc/5.,1.4); hgt=pow(abs(cc),8.); K=vec2(hgt,.0); rid=hgt; }`;
-  const pattern = patron === 1 ? fbm + voronoi + ripples : patron === 2 ? fbm + ripples : patron === 3 ? subdiv : patron === 4 ? bands : patron === 5 ? caustics + ripples : ripples;
+  const iso = `
+    { vec4 ic=sxe_iso(sc,t*P_animPatron/.6,max(px*P_escala*3.,.003),pb); ownCol=ic.rgb; hgt=dot(ic.rgb,vec3(.3,.5,.2)); K=vec2(hgt,0.); }`;
+  const pattern = patron === 1 ? fbm + voronoi + ripples : patron === 2 ? fbm + ripples : patron === 3 ? subdiv : patron === 4 ? bands : patron === 5 ? caustics + ripples : patron === 6 ? iso : ripples;
 
   /* colour index → albedo */
   const albedo = patron === 3
@@ -432,14 +490,15 @@ function generate(name: string, prog: EscenaProgram, M: Record<string, number>):
     ab=mix(ab,vec3(1.),P_blanco); float edgeGlow=0.;`;
 
   /* the surface module (used by the solid tracer) */
-  const surfaceDecls = `vec2 sc=vec2(0.), grad=vec2(0.), K=vec2(.5), qn=vec2(0.); float hgt=.5, edge=9., edgeU=9., edgeV=9., edgeScale=1., rid=0., ang=0., aK=0.;`;
+  const surfaceDecls = `vec2 sc=vec2(0.), grad=vec2(0.), K=vec2(.5), qn=vec2(0.); float hgt=.5, edge=9., edgeU=9., edgeV=9., edgeScale=1., rid=0., ang=0., aK=0.; vec3 ownCol=vec3(-1.);`;
   const surfaceBase = `
     ${surfaceDecls}
     ${coordCode}
     ${coords === 1 ? '' : warp}
     ${coords === 1 ? warp : ''}
     ${pattern}
-    ${albedo}`;
+    ${albedo}
+    if(ownCol.x>=0.) ab=ownCol;`;
   const studio = `
     // lighting: a real 3D light with soft shadows, plus a tangent-space bump read against the environment
     ${lightAt}
@@ -566,21 +625,26 @@ function generate(name: string, prog: EscenaProgram, M: Record<string, number>):
     col=mix(col,vec3(1.),smoothstep(.8,1.,cs)*P_blanco); alpha=1.; }` : ''}
   h.n=col*alpha; h.cov=alpha;`;
   else if (trazado === 1) trace = `
-  float gg=0., e=1.; vec3 o=vec3(0.);
+  float gg=0., e=1., lastZ=0.; vec3 o=vec3(0.);
   for(int k=0;k<200;k++){
     if(float(k)>=P_pasos) break;
     vec3 q=ro+rd*gg;
     e=${F}(q,t);
     float trapv=${TR}(q,t);
-    vec3 v=${colorPor === 4 || colorPor === 1 ? (colorPor === 4 ? '.5*exp(-sin(vec3(4.,5.,1.)+P_tono*6.2831853+P_variedad*6.6667/max(abs(trapv),1e-3)))' : 'sx_pal(pa,pb,pc,trapv*P_variedad+P_tono)') : colorPor === 2 ? 'sx_pal(pa,pb,pc,gg*.1*P_variedad+P_tono)' : 'sx_pal(pa,pb,pc,(q.z+t)*.05*P_variedad+P_tono)'};
+    vec3 v=${colorPor === 5 ? 'vec3(1.)' : colorPor === 4 || colorPor === 1 ? (colorPor === 4 ? '.5*exp(-sin(vec3(4.,5.,1.)+P_tono*6.2831853+P_variedad*6.6667/max(abs(trapv),1e-3)))' : 'sx_pal(pa,pb,pc,trapv*P_variedad+P_tono)') : colorPor === 2 ? 'sx_pal(pa,pb,pc,gg*.1*P_variedad+P_tono)' : 'sx_pal(pa,pb,pc,(q.z+t)*.05*P_variedad+P_tono)'};
     ${camara === 1 ? `vec2 wq=q.xy-${PT}(q.z,t); float s=1.-abs(dot(wq,rd.xy))/max(length(wq),1e-4); s*=s*s*exp(-gg*.3);` : 'float s=0.;'}
     v=mix(v,mix(pc,vec3(.6,.85,1.),.6),s*.8);
-    e=abs(e)*P_translucidez+P_umbral*3.;
+    e=mix(abs(e),max(e,0.),P_atravesar)*P_translucidez+P_umbral*3.;
     gg+=e;
+    lastZ=q.z;
     o+=exp(-e*9.)*(1.+s)/70.*P_brillo*v+exp(-e*600.)*P_nucleo/vec3(3.,6.,12.)/100.;
+    // light pulses running through the space, strongest where the ray grazes the geometry
+    if(P_pulsos>0.) o+=v*exp(-7.*fract(t*P_pulsoVel+q.y*P_pulsoFrec-abs(.5+.5*dot(cos(q.xz),sin(q.zx*.7)))))*.07*P_pulsos/exp(4.*float(k)*e*e);
     if(gg>P_alcance) break;
   }
   o=max(o-log(1.+abs(e))*P_oscurecer,0.);
+  ${colorPor === 5 ? `{ float iv=sqrt(max(o.r,0.)); o=sx_pal(pa,pb,pc,clamp(iv*P_variedad+P_tono,0.,1.))+pc*max(iv-1.,0.); }` : ''}
+  if(P_dispersion>0.) o=mix(o,o+cross(sin(o),cos(o.yzx*5.))*.3,(sin(lastZ*.15)*.5+.5)*P_dispersion);
   float alpha=mix(clamp(max(o.r,max(o.g,o.b))*1.5,0.,1.),1.,P_fondo);
   h.n=o; h.cov=alpha;`;
   else if (trazado === 2) trace = `
@@ -617,7 +681,10 @@ function generate(name: string, prog: EscenaProgram, M: Record<string, number>):
   float alpha=mix(smoothstep(.08,.38,cd),1.,step(.5,P_fondo)*0.);
   h.n=col*alpha; h.cov=alpha;`;
   else if (trazado === 4) trace = `
-  vec3 pos=vec3(u,0.); float tt=1., Zabs=0., trapv=${TR}(pos,t); vec3 nrm=vec3(0.,0.,-1.);
+  // the screen camera: turn, a zoom that breathes, a lens bend and a drifting pan
+  vec2 su=mat2(cos(P_panGiro),-sin(P_panGiro),sin(P_panGiro),cos(P_panGiro))*u*(1.+P_panZoom*sin(t*.3));
+  su-=su*pow(length(su),2.5-sin(t*.3)*.5)*P_panDistorsion+vec2(t*P_panVel,cos(t*P_panVel)*P_panOnda);
+  vec3 pos=vec3(su,0.); float tt=1., Zabs=0., trapv=${TR}(pos,t); vec3 nrm=vec3(0.,0.,-1.);
   ${surfaceBase}
   vec3 col=ab;
   if(P_relieve>0.&&length(grad)>0.){ vec3 nt=normalize(vec3(-grad*P_relieve,1.)); col*=.75+.35*max(dot(nt,normalize(vec3(-.4,.5,.8))),0.); }
@@ -807,4 +874,8 @@ export const ESCENA_PROGRAMS: Record<string, EscenaProgram> = {
     forma: { op: 'sdf.truchet3d', p: { escala: 1, grosor: 0.1, potencia: 8, semilla: 0 } },
   },
   anillos: { forma: { op: 'sdf.anillos', p: {} } },
+  reticula: {
+    forma: { op: 'dom.plieguePlano', p: { eje: 'y', a: 2.2, c: 2.5 }, k: [{ op: 'dom.cruzAsin', p: { a: 0.5, b: 0.7, amplitud: 0.25 }, k: [{ op: 'sdf.barras', p: { periodo: 1, radio: 0.01 } }] }] },
+    camino: { op: 'camino.seno', p: { ax: 0, fx: 0.25, ay: -1.8, fy: 0.25, a2: 0, deriva: 0 } },
+  },
 };
