@@ -2,13 +2,13 @@
  * Shadex Editor — framework-free so it can be mounted anywhere (React wrapper, plain page).
  * The editor only ever touches the IR; the renderer reads the IR every frame.
  */
-import { clone, newId, MAX_LIGHTS, MAX_REPEAT, MAX_SHEETS, type Ease, type Repeat, type Fusion, type Scene, type Layer, type Light, type Group, type ShapeType, type ShadeType, type BlendMode, type Hex } from '../core/ir';
+import { clone, newId, MAX_LIGHTS, MAX_REPEAT, MAX_SHEETS, type Ease, type Repeat, type Fusion, type Scene, type Layer, type Light, type Group, type ShapeType, type ShadeType, type BlendMode, type Hex, type Influence, type InflSource, type InflChannel, type InflTarget, MAX_INFLUENCES } from '../core/ir';
 import { SHAPES, SHADES, defaults, type ParamDef } from '../core/primitives';
 import { PRESETS, PRESET_LABELS, makeLayer, makeLight, makeGroup } from '../core/presets';
 import { ShadexRenderer } from '../core/runtime';
 import { animValue } from '../core/compiler';
 import { toEmbed, toJSON, toShadertoy, encodeScene, decodeScene, validateScene } from '../core/export';
-import { generate, mutate, newSeed, ARCHETYPES, type Archetype } from '../core/generate';
+import { generate, mutate, cross, newSeed, ARCHETYPES, type Archetype } from '../core/generate';
 import { detectStore, saveFile, type LibraryStore, type LibraryItem } from './library';
 
 type Sel = { kind: 'layer'; id: string } | { kind: 'light'; id: string } | { kind: 'group'; id: string } | { kind: 'background' } | { kind: 'finish' } | { kind: 'field' };
@@ -790,6 +790,32 @@ export class ShadexEditor {
     return h('label', { class: 'sx-swatch', title: label }, input, hex);
   }
 
+  /** influences: the layer reads what lies beneath and lets it drive its space, time, colour, mask or a parameter */
+  private influenceSection(l: Layer, shapeDef: (typeof SHAPES)[ShapeType]) {
+    const list = (l.influences ??= []);
+    const numeric = shapeDef.params.filter(d => !d.options && d.max > d.min);
+    const rows = list.map((inf, k) => {
+      const row = h('div', { class: 'sx-infl' },
+        h('div', { class: 'sx-subhead' }, `Influencia ${k + 1}`,
+          h('button', { class: 'sx-iconbtn', title: 'Quitar influencia', onclick: () => { this.record(); list.splice(k, 1); for (const key of Object.keys(this.scene.anims)) if (key.startsWith(`${l.id}.infl`)) delete this.scene.anims[key]; this.changed(); this.renderInspector(); } }, icon('trash'))),
+        this.select<InflSource>('Lee', [['below', 'La capa de abajo'], ['scene', 'Toda la escena debajo']], () => inf.source, v => { inf.source = v; }),
+        this.select<InflChannel>('Su', [['luz', 'Luz (brillo)'], ['tono', 'Tono (color de paleta)'], ['relieve', 'Relieve (inclinación)'], ['cobertura', 'Cobertura (dónde hay forma)']], () => inf.channel, v => { inf.channel = v; }),
+        this.select<InflTarget>('Y la usa para', [['warp', 'Desplazar el espacio'], ['remap', 'Remapear coordenadas (patrones nuevos)'], ['time', 'Adelantar o retrasar el tiempo'], ['scale', 'Escalar'], ['tint', 'Desplazar la paleta'], ['mask', 'Recortar (máscara)'], ['param', 'Modular un parámetro']],
+          () => inf.target, v => { inf.target = v; if (v === 'param' && !inf.param) inf.param = numeric[0]?.key; this.renderInspector(); }),
+        inf.target === 'param' && numeric.length
+          ? this.select<string>('Parámetro', numeric.map(d => [d.key, d.label] as [string, string]), () => inf.param ?? numeric[0].key, v => { inf.param = v; })
+          : null,
+        this.slider({ label: 'Cantidad', min: -4, max: 4, step: 0.01, default: 1 }, () => inf.amount, v => { inf.amount = v; }, `${l.id}.infl${k}.amount`));
+      return row;
+    });
+    const add = list.length < MAX_INFLUENCES
+      ? h('button', { class: 'sx-btn sx-btn--sm', onclick: () => { this.record(); list.push({ source: 'below', channel: 'luz', target: 'warp', amount: 1.5 } as Influence); this.changed(); this.renderInspector(); } }, icon('plus'), h('span', {}, 'Añadir influencia'))
+      : null;
+    return this.section('Influencias', list.length > 0, null,
+      h('p', { class: 'sx-hintline' }, 'La capa lee lo que hay debajo (la capa anterior o toda la escena) y lo usa, píxel a píxel, para deformarse, cambiar su tiempo, su color, recortarse o modular un parámetro. Es lo que hace que capas de familias distintas se fundan en algo nuevo.'),
+      ...rows, add);
+  }
+
   private select<T extends string>(label: string, options: [T, string][], get: () => T, set: (v: T) => void) {
     const s = h('select', { class: 'sx-select sx-select--full' }, ...options.map(([v, l]) => h('option', { value: v }, l))) as HTMLSelectElement;
     s.value = get();
@@ -863,6 +889,7 @@ export class ShadexEditor {
       h('p', { class: 'sx-hintline' }, shapeDef.hint),
       this.section('Forma', true, rndBtn, shapeSel, ...paramSliders(shapeDef.params, l.shape.params, `${l.id}.shape`)),
       this.section('Material', true, null, shadeSel, h('div', { class: 'sx-field' }, h('label', { class: 'sx-field__label' }, 'Paleta'), palette), h('div', { class: 'sx-row-end' }, palBtn), litNote, ...paramSliders(shadeDef.params, l.shade.params, `${l.id}.shade`)),
+      this.influenceSection(l, shapeDef),
       this.section('Color y espectro', l.color.mode !== 'ramp' || l.chroma.amount > 0 || l.chroma.spectral !== 0, null,
         this.select<string>('Lectura de la paleta', [['ramp', 'Degradado (sombra → medio → luz)'], ['cosine', 'Paleta coseno (ciclos de color)']], () => l.color.mode, v => { l.color.mode = v as 'ramp' | 'cosine'; this.renderInspector(); }),
         l.color.mode === 'cosine' ? this.slider({ label: 'Ciclos de color', min: 0.1, max: 4, step: 0.01, default: 1 }, () => l.color.freq, v => { l.color.freq = v; }, `${l.id}.color.freq`) : null,
@@ -1184,6 +1211,31 @@ export class ShadexEditor {
     return this.thumbCanvas.toDataURL('image/jpeg', 0.8);
   }
 
+  /** 0..1: how worth showing the last thumbnail is (contrast, not blown out, not grainy) */
+  private thumbScore(): number {
+    if (!this.thumbCanvas) return 1;
+    const w = 48, hh = 30;
+    const c = document.createElement('canvas'); c.width = w; c.height = hh;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    if (!g) return 1;
+    g.drawImage(this.thumbCanvas, 0, 0, w, hh);
+    const d = g.getImageData(0, 0, w, hh).data;
+    const L = new Float32Array(w * hh);
+    let sum = 0;
+    for (let i = 0; i < w * hh; i++) { L[i] = (d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11) / 255; sum += L[i]; }
+    const mean = sum / (w * hh);
+    let v = 0, hf = 0;
+    for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x; v += (L[i] - mean) ** 2;
+      if (x + 1 < w) hf += Math.abs(L[i] - L[i + 1]);
+    }
+    const std = Math.sqrt(v / (w * hh)); hf /= (w - 1) * hh;
+    const contrast = Math.min(1, std / 0.09);
+    const exposure = mean < 0.04 || mean > 0.93 ? 0 : 1;
+    const clean = hf > 0.16 ? Math.max(0, 1 - (hf - 0.16) * 8) : 1;   // pixel-to-pixel jitter = grain
+    return contrast * exposure * clean;
+  }
+
   /** still of the scene as it is on screen right now */
   private captureThumb(): string {
     if (!this.renderer) return '';
@@ -1208,8 +1260,14 @@ export class ShadexEditor {
       for (let i = 0; i < makers.length; i++) {
         await new Promise(r => setTimeout(r, 16)); // keep the page responsive between compiles
         if (id !== run || !grid.isConnected) return;
-        const sc = makers[i]();
-        const th = this.renderThumb(sc);
+        let sc = makers[i]();
+        let th = this.renderThumb(sc);
+        // curation: hybrids can come out flat, blown out or grainy; try again (up to 3 times) before showing one
+        for (let tries = 0; tries < 3 && th && this.thumbScore() < 0.5; tries++) {
+          await new Promise(r => setTimeout(r, 16));
+          if (id !== run || !grid.isConnected) return;
+          sc = makers[i](); th = this.renderThumb(sc);
+        }
         st.scenes[i] = sc; st.thumbs[i] = th;
         slots[i].replaceWith(card(sc, th));
       }
@@ -1222,6 +1280,7 @@ export class ShadexEditor {
         h('div', { class: 'sx-xactions' },
           h('button', { class: 'sx-chip', onclick: () => { this.setScene(sc); close(); } }, 'Usar'),
           h('button', { class: 'sx-chip', title: 'Seis variaciones de esta', onclick: () => fill(Array.from({ length: 6 }, () => () => mutate(sc, newSeed(), st.strength))) }, icon('spark'), 'Variar esta'),
+          h('button', { class: 'sx-chip', title: 'Cruzarla con la escena del editor: sus capas entran y se influyen', onclick: () => fill(Array.from({ length: 6 }, () => () => cross(this.scene, sc, newSeed()))) }, icon('wand'), 'Cruzar'),
           h('button', { class: 'sx-chip', title: 'Guardar en la biblioteca', onclick: (e: Event) => { void this.saveScene(sc, th); (e.currentTarget as HTMLElement).classList.add('is-on'); } }, icon('heart'))));
     };
     const arch = h('select', { class: 'sx-select' }, h('option', { value: 'any' }, 'Cualquier estilo'), ...ARCHETYPES.map(a => h('option', { value: a.id }, a.label))) as HTMLSelectElement;
@@ -1234,9 +1293,10 @@ export class ShadexEditor {
     const bar = h('div', { class: 'sx-xbar' }, arch,
       h('button', { class: 'sx-btn sx-btn--primary', onclick: gen }, icon('wand'), h('span', {}, 'Generar 6')),
       h('span', { class: 'sx-grow' }), strength,
-      h('button', { class: 'sx-btn', onclick: () => fill(Array.from({ length: 6 }, () => () => mutate(this.scene, newSeed(), st.strength))) }, icon('spark'), h('span', {}, 'Variar la escena actual')));
+      h('button', { class: 'sx-btn', onclick: () => fill(Array.from({ length: 6 }, () => () => mutate(this.scene, newSeed(), st.strength))) }, icon('spark'), h('span', {}, 'Variar la escena actual')),
+      h('button', { class: 'sx-btn', title: 'Cruza la escena actual con seis escenas al azar de cualquier estilo', onclick: () => fill(Array.from({ length: 6 }, () => () => cross(this.scene, generate(newSeed()), newSeed()))) }, icon('wand'), h('span', {}, 'Cruzar la actual')));
     close = this.modal('Explorar', [
-      h('p', { class: 'sx-hintline' }, 'Cada propuesta parte de un estilo y de reglas de color, composición y ritmo, así que es aleatoria pero coherente. “Variar esta” la usa como punto de partida para seis más: elige, varía, repite.'),
+      h('p', { class: 'sx-hintline' }, 'Cada propuesta parte de un estilo y de reglas de color, composición y ritmo. “Crisol” mezcla capas de familias distintas que se influyen entre sí: lo impredecible sale de ahí. “Variar esta” parte de una propuesta; “Cruzar” mete sus capas en tu escena. Las que salen planas o con grano se descartan solas.'),
       bar, grid], [h('span', { class: 'sx-dim' }, 'La semilla en el nombre reproduce la escena exacta.')], true);
     if (st.scenes.length) grid.replaceChildren(...st.scenes.map((sc, i) => card(sc, st.thumbs[i])));
     else void gen();

@@ -103,6 +103,14 @@ export interface Repeat {
   limit: number;    // grid/hex: copies to each side (0 = endless)
 }
 
+/** Influence: the layer reads what lies beneath it (the layer below, or the whole scene composited so far)
+ *  and lets it drive its own space, time, colour, mask or one shape parameter, pixel by pixel. */
+export type InflSource = 'below' | 'scene';
+export type InflChannel = 'luz' | 'tono' | 'relieve' | 'cobertura';
+export type InflTarget = 'warp' | 'remap' | 'time' | 'scale' | 'tint' | 'mask' | 'param';
+export interface Influence { source: InflSource; channel: InflChannel; target: InflTarget; param?: string; amount: number }
+export const MAX_INFLUENCES = 2;
+
 /** Chromatic effects: RGB channels sampled at slightly different scales; hue shift per instance (rainbows). */
 export interface Chroma {
   amount: number;   // chromatic aberration (scale offset per channel); costs 3 evaluations when > 0
@@ -144,6 +152,7 @@ export interface Layer {
   stack: Stack;
   chroma: Chroma;
   color: ColorMode;
+  influences?: Influence[];
   mask: Mask;
   group: string | null;
   transform: Transform;

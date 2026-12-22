@@ -9,7 +9,7 @@
  * Coordinate chain for a layer:  world ─(symbol instance)→ symbol space ─(layer transform)→ layer space
  *                                  ─(deform: twist/bend/wave/pinch)→ ─(organic warp)→ shape
  */
-import { MAX_INSTANCES, MAX_LIGHTS, MAX_REPEAT, MAX_SHEETS, EASES, type Scene, type Layer, type Anim, type Ease } from './ir';
+import { MAX_INSTANCES, MAX_LIGHTS, MAX_REPEAT, MAX_SHEETS, MAX_INFLUENCES, EASES, type Scene, type Layer, type Influence, type Anim, type Ease } from './ir';
 import { SHAPES, SHADES, GLSL_COMMON, GLSL_SHAPES, GLSL_SHADES, GLSL_PERIM, PERIM_FN, SHAPE_FN, SHADE_FN } from './primitives';
 
 export type Vec3 = [number, number, number];
@@ -82,13 +82,15 @@ export const animValue = (a: Anim, t: number) =>
 
 const stacked = (l: Layer) => !!l.stack && (l.stack.count > 1 || l.stack.irid > 0);
 const chromatic = (l: Layer) => (l.chroma?.amount ?? 0) > 0;
+const infls = (l: Layer) => (l.influences ?? []).slice(0, MAX_INFLUENCES);
+const inflKey = (l: Layer) => infls(l).map(i => `${i.source[0]}${i.channel[0]}${i.target[0]}${i.target === 'param' ? ':' + (i.param ?? '') : ''}`).join(',');
 
 /** Anything that changes the shape of the program. Values are not part of it. */
 export function structureKey(s: Scene): string {
   const lights = (s.lights ?? []).slice(0, MAX_LIGHTS).map(l => l.enabled ? l.kind[0] + (l.role ?? 'both')[0] : '-').join('');
   const groups = (s.groups ?? []).map(g => `${g.id}:${g.mode}`).join(',');
   const layers = s.layers
-    .map(l => l.visible ? `${l.id}/${l.shape.type}/${l.shade.type}/${l.blend}/${l.group ?? ''}/${l.mask?.source ?? ''}/${l.morph?.to ?? ''}/${l.fusion?.copies ? 1 : 0}/${l.fusion?.with ?? ''}/${stacked(l) ? 's' : ''}${chromatic(l) ? 'c' : ''}` : '-')
+    .map(l => l.visible ? `${l.id}/${l.shape.type}/${l.shade.type}/${l.blend}/${l.group ?? ''}/${l.mask?.source ?? ''}/${l.morph?.to ?? ''}/${l.fusion?.copies ? 1 : 0}/${l.fusion?.with ?? ''}/${stacked(l) ? 's' : ''}${chromatic(l) ? 'c' : ''}/${inflKey(l)}` : '-')
     .join('|');
   const anims = Object.keys(s.anims ?? {}).sort().join(',');
   return `${lights}#${groups}#${layers}#${anims}`;
@@ -230,7 +232,12 @@ ${callEach(lightIdx, 'acc+=vec3(pos*I,I);')}
     const RP = (k: keyof Layer['repeat']) => k === 'mode'
       ? f(u('rpm'), s => RPM[L(s).repeat?.mode ?? 'none'] ?? 0)
       : f(u(`rp${k}`), s => (L(s).repeat?.[k] as number) ?? 0, `${id}.repeat.${k}`);
-    const shapeArgs = SHAPES[layer.shape.type].params.map(d => f(u(`s_${d.key}`), s => L(s).shape.params[d.key] ?? d.default, `${id}.shape.${d.key}`));
+    const shapeArgs = SHAPES[layer.shape.type].params.map(d => {
+      const base = f(u(`s_${d.key}`), s => L(s).shape.params[d.key] ?? d.default, `${id}.shape.${d.key}`);
+      if (prefix !== 'u_l') return base;
+      const k = infls(layer).findIndex(i => i.target === 'param' && i.param === d.key);
+      return k < 0 ? base : `(${base}+sx_IV${k}*${num(d.max - d.min)})`;
+    });
     const tx = T('x'), ty = T('y'), rot = T('rotation'), scl = T('scale'), blur = T('blur');
     const morphTo = layer.morph?.to ?? null;
     const morphArgs = morphTo ? SHAPES[morphTo].params.map(d => f(u(`g_${d.key}`), s => L(s).morph.params[d.key] ?? d.default, `${id}.morph.${d.key}`)) : [];
@@ -348,6 +355,7 @@ ${sp.code}
     const spectral = f(u('csp'), s => L(s).chroma?.spectral ?? 0, `${id}.chroma.spectral`);
     const shadeHit = (i: string) => `vec2 cw=wp-(sx_rot(R)*h.g)*h.sd*S;
     vec4 s=${shadeCall};
+    if(s.a>.02){ sx_HN=h.n; sx_HT=h.t; }
     ${shape.instanced && i !== '0.' ? `if(${spectral}!=0.) s.rgb=max(sx_hue(s.rgb,${spectral}*TAU*${i}/max(${sp.shapeArgs[0]},1.)),0.);` : ''}
     ${accumulate}`;
     const hitAndShade = (i: string) => `${shadowOf(i)}
@@ -378,14 +386,47 @@ ${sp.code}
       ? `  { float S2,R2; float mk=sx_hit${srcIdx}(wp,t,px+${f(u('mf'), s => L(s).mask.feather, `${id}.mask.feather`)},go,gr,gs,S2,R2).cov;
     acc*=mix(mk,1.-mk,${f(u('mi'), s => (L(s).mask.invert ? 1 : 0))}); }`
       : '';
+    // ---- influences: read what lies beneath and drive this layer with it
+    const IF = infls(layer);
+    const ivExpr = (i: Influence) => {
+      const src = i.source === 'scene' ? 'vec4(sx_COL,1.)' : 'sx_IN';
+      switch (i.channel) {
+        case 'cobertura': return `clamp(${src}.a,0.,1.)`;
+        case 'tono': return i.source === 'scene' ? 'fract(atan(sx_COL.g-sx_COL.b,sx_COL.r-sx_COL.g)/TAU+.5)' : 'sx_INT';
+        case 'relieve': return 'length(sx_INN.xy)';
+        default: return `dot(${src}.rgb,vec3(.3,.59,.11))`;
+      }
+    };
+    const inflPre: string[] = [], inflPost: string[] = [], inflEnd: string[] = [];
+    IF.forEach((inf, k) => {
+      const A = f(u(`if${k}`), s => L(s).influences?.[k]?.amount ?? 0, `${id}.infl${k}.amount`);
+      inflPre.push(`float iv${k}=${ivExpr(inf)}; float ia${k}=${A};`);
+      switch (inf.target) {
+        case 'time': inflPre.push(`t+=iv${k}*ia${k}*3.;`); break;
+        case 'scale': inflPre.push(`gs*=max(1.+iv${k}*ia${k},.05);`); break;
+        case 'tint': inflPre.push(`sx_TOFF+=iv${k}*ia${k};`); break;
+        case 'param': inflPre.push(`sx_IV${k}=iv${k}*ia${k};`); break;
+        case 'warp': inflPost.push(inf.channel === 'relieve'
+          ? `p+=sx_rot(-R)*sx_INN.xy*ia${k}*.15;`
+          : `p+=vec2(cos(iv${k}*TAU*2.),sin(iv${k}*TAU*2.))*iv${k}*ia${k}*.15;`); break;
+        // remap: what is beneath becomes this layer's coordinates (brightness → x, tone → y): new patterns
+        case 'remap': inflPost.push(`p=mix(p,p+(vec2(iv${k},${inf.channel === 'tono' ? 'dot(sx_IN.rgb,vec3(.3,.59,.11))' : 'sx_INT'})-.5)*2.,clamp(abs(ia${k}),0.,2.))*(ia${k}<0.?vec2(-1.,1.):vec2(1.));`); break;
+        case 'mask': inflEnd.push(`acc*=ia${k}>=0.?mix(1.,clamp(iv${k},0.,1.),ia${k}):mix(1.,1.-clamp(iv${k},0.,1.),-ia${k});`); break;
+      }
+    });
     layerFns.push(`
 // ${safeComment(layer.name)} — ${shape.label} · ${shade.label}
 vec4 sx_layer${idx}(vec2 wp,float t,float px,vec2 go,float gr,float gs){
+  ${inflPre.join('\n  ')}
+  sx_HN=vec3(0.,0.,1.); sx_HT=0.;
   sx_PM=${f(u('cpm'), s => (L(s).color?.mode === 'cosine' ? 1 : 0))}; sx_PF=${f(u('cpf'), s => L(s).color?.freq ?? 1, `${id}.color.freq`)}; sx_PS=${f(u('cps'), s => L(s).color?.spread ?? 0.33, `${id}.color.spread`)};
 ${sp.code}
+  ${inflPost.join('\n  ')}
   vec4 acc=vec4(0.);
 ${body}
 ${masking}
+  ${inflEnd.join('\n  ')}
+  sx_TOFF=0.;
   return acc;
 }`);
     let fn = `sx_layer${idx}`;
@@ -408,7 +449,7 @@ vec4 sx_layerC${idx}(vec2 wp,float t,float px,vec2 go,float gr,float gs){
       multiply: `col=mix(col,col*(L.rgb/max(L.a,1e-4)),clamp(L.a*${op},0.,1.));`,
     }[layer.blend];
     if (!stacked(layer)) {
-      layerCall.set(layer.id, (go, gr, gs) => `{ vec4 L=${fn}(p,t,px,${go},${gr},${gs}); ${blend} }`);
+      layerCall.set(layer.id, (go, gr, gs) => `{ vec4 L=${fn}(p,t,px,${go},${gr},${gs}); ${blend} sx_IN=L; sx_INN=sx_HN; sx_INT=sx_HT; sx_COL=col; }`);
     } else {
       // stack of glow sheets, drawn back to front; the front sheet (0) is the layer itself
       const ST = (k: keyof Layer['stack']) => f(u(`st${k}`), s => L(s).stack[k], `${id}.stack.${k}`);
@@ -421,6 +462,7 @@ vec4 sx_layerC${idx}(vec2 wp,float t,float px,vec2 go,float gr,float gs){
     if(ir>0.) L.rgb=mix(L.rgb,L.rgb*sx_film(dot(p,vec2(.8,.45))*${ST('iridScale')}*.25+fs*.17+t*${ST('iridSpeed')})*1.9,ir);
     L*=pow(${ST('fade')},fs);
     ${blend}
+    sx_IN=L; sx_INN=sx_HN; sx_INT=sx_HT; sx_COL=col;
   }`);
     }
   });

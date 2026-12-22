@@ -8,12 +8,13 @@
  *  - materials only where they make sense for the shape; 1–2 animated parameters with Apple/spring easing
  * Everything comes from a seeded RNG: the same seed always gives the same scene.
  */
-import { MAX_LIGHTS, clone, type Scene, type Layer, type Light, type Hex, type Ease, type ShapeType } from './ir';
+import { MAX_LIGHTS, clone, newId, type Scene, type Layer, type Light, type Hex, type Ease, type ShapeType, type Influence, type InflTarget } from './ir';
 import { SHAPES, SHADES } from './primitives';
-import { makeLayer, makeLight, makeGroup } from './presets';
+import { makeLayer, makeLight, makeGroup, PRESETS, PRESET_LABELS } from './presets';
 
-export type Archetype = 'orbe' | 'fibras' | 'luz' | 'cosmos' | 'objeto3d' | 'viaje' | 'tejido' | 'seda' | 'vidrio' | 'volumen' | 'liquido' | 'simbolo' | 'claro';
+export type Archetype = 'orbe' | 'fibras' | 'luz' | 'cosmos' | 'objeto3d' | 'viaje' | 'tejido' | 'crisol' | 'seda' | 'vidrio' | 'volumen' | 'liquido' | 'simbolo' | 'claro';
 export const ARCHETYPES: { id: Archetype; label: string; hint: string }[] = [
+  { id: 'crisol', label: 'Crisol (híbridos)', hint: 'Capas de familias distintas que se influyen entre sí: resultados nuevos e impredecibles' },
   { id: 'fibras', label: 'Fibras', hint: 'Fibración de Hopf y nudos en 3D' },
   { id: 'orbe', label: 'Orbe', hint: 'Objeto iluminado por focos: resplandor espacial y focos interiores' },
   { id: 'luz', label: 'Luz sobre oscuro', hint: 'Cintas y arcos que emiten luz' },
@@ -143,7 +144,9 @@ const anim = (r: Rng, min: number, max: number, tempo: number, ease: Ease = r.pi
 /* archetypes ---------------------------------------------------------------------------- */
 export function generate(seed = newSeed(), archetype?: Archetype): Scene {
   const r = rng(seed);
-  const kind: Archetype = archetype ?? r.pick(ARCHETYPES.map(a => a.id));
+  // "any style" lands on a hybrid a third of the time
+  const kind: Archetype = archetype ?? (r.chance(0.33) ? 'crisol' : r.pick(ARCHETYPES.filter(a => a.id !== 'crisol').map(a => a.id)));
+  if (kind === 'crisol') return crucible(seed);
   const tempo = r.range(0.7, 1.3);
   const aspect = 1.6;
   const dark = kind !== 'claro';
@@ -487,7 +490,7 @@ export function generate(seed = newSeed(), archetype?: Archetype): Scene {
  * sometimes rotates the palette a little, re-rolls light positions and animation tempo.
  * Structure (layers, shapes, materials, symbols) is kept: the result is recognisably related.
  */
-export function mutate(src: Scene, seed = newSeed(), amount = 0.25): Scene {
+function mutateBase(src: Scene, seed = newSeed(), amount = 0.25): Scene {
   const r = rng(seed);
   const s = clone(src);
   const nudge = (bag: Record<string, number>, defs: { key: string; min: number; max: number; int?: boolean; safe?: [number, number]; options?: string[] }[]) => {
@@ -539,4 +542,158 @@ function rotateHue(hex: string, deg: number): Hex {
   let h = max === rr ? ((gg - bb) / d) % 6 : max === gg ? (bb - rr) / d + 2 : (rr - gg) / d + 4;
   h *= 60;
   return hsl(h + deg, s, l);
+}
+
+
+/* ---------------------------------------------------------------------------------------------
+ * Crisol: hybrids. Layers are drawn from different families and wired with influences, so each
+ * one reads what lies beneath it and lets it bend its space, time, colour, mask or a parameter.
+ * ------------------------------------------------------------------------------------------- */
+
+/** relative GPU cost of a layer (the budget keeps hybrids playable on phones) */
+const COST: Partial<Record<ShapeType, number>> = { accum: 3, volume: 3, knot: 2, hopf: 2, field: 1.5 };
+const cost = (l: Layer) => (COST[l.shape.type] ?? 1) + (l.shape.type === 'weave' && Math.round(l.shape.params.motif ?? 0) === 2 ? 1 : 0);
+/** covers the whole frame (so a normal blend on top would hide what is beneath) */
+const fullFrame = (l: Layer) => l.shape.type === 'accum'
+  || (l.shape.type === 'weave' && Math.round(l.shape.params.coverage ?? 0) === 0)
+  || (l.shape.type === 'field' && (l.shape.params.level ?? 0) < -0.5);
+
+// textures fill the frame and fuse; objects sit on top. Hybrids are built mostly from textures
+const TEXTURES: Archetype[] = ['viaje', 'tejido', 'cosmos', 'fibras', 'liquido', 'seda', 'tejido', 'viaje'];
+const OBJECTS: Archetype[] = ['objeto3d', 'orbe', 'luz', 'vidrio', 'volumen', 'simbolo'];
+
+function randomInfluence(r: Rng, layer: Layer, first: boolean): Influence {
+  const numeric = SHAPES[layer.shape.type].params.filter(d => !d.options && !d.int && d.max > d.min);
+  // the first influence is always structural (it reshapes the layer); the second may colour or cut it
+  const targets: InflTarget[] = first ? ['warp', 'remap', 'remap', 'time', 'param', 'param'] : ['tint', 'tint', 'mask', 'mask', 'scale', 'warp', 'param'];
+  let target = r.pick(targets);
+  if (target === 'param' && !numeric.length) target = 'warp';
+  const sign = r.chance(0.5) ? 1 : -1;
+  const amount = {
+    warp: r.range(1.2, 4) * sign, remap: r.range(0.3, 1.2) * sign, time: r.range(0.6, 2.5) * sign, scale: r.range(0.3, 0.9) * sign,
+    tint: r.range(0.3, 1.2) * sign, mask: r.range(0.6, 1) * (r.chance(0.75) ? 1 : -1), param: r.range(0.12, 0.45) * sign,
+  }[target];
+  return {
+    source: first || r.chance(0.65) ? 'below' : 'scene',
+    channel: r.pick(['luz', 'luz', 'tono', 'relieve', 'cobertura'] as const),
+    target, param: target === 'param' ? r.pick(numeric).key : undefined, amount: +amount.toFixed(3),
+  };
+}
+
+/** a layer to borrow from a generated scene: the main one, not a sprinkle of particles */
+function mainLayer(r: Rng, sc: Scene): Layer {
+  const pool = sc.layers.filter(l => l.visible && l.shape.type !== 'particles');
+  return r.pick(pool.length ? pool : sc.layers);
+}
+
+function adopt(src: Scene, l: Layer, anims: Scene['anims']) {
+  const nl = clone(l); nl.id = newId(); nl.group = null;
+  if (nl.mask) nl.mask.source = null as unknown as string;
+  if (nl.fusion) nl.fusion.with = null as unknown as string;
+  for (const [k, a] of Object.entries(src.anims ?? {})) if (k.startsWith(l.id + '.')) anims[nl.id + k.slice(l.id.length)] = { ...a };
+  return nl;
+}
+
+/** wire a borrowed layer on top of what is already there */
+function wire(r: Rng, l: Layer, below: Layer[]) {
+  if (below.some(fullFrame) && fullFrame(l)) {
+    l.blend = r.pick(['screen', 'add', 'multiply', 'screen'] as const);
+    l.opacity = +r.range(0.45, 0.85).toFixed(2);
+  } else if (r.chance(0.4)) l.blend = r.pick(['screen', 'add', 'normal'] as const);
+  const n = r.chance(0.45) ? 2 : 1;
+  l.influences = Array.from({ length: n }, (_, k) => randomInfluence(r, l, k === 0));
+}
+
+export function crucible(seed = newSeed()): Scene {
+  const r = rng('crisol:' + seed);
+  const nLayers = r.pick([2, 3, 3, 3]);
+  const tex = [...TEXTURES].sort(() => r() - 0.5), obj = [...OBJECTS].sort(() => r() - 0.5);
+  // ground and middle from textures; the top is an object 40% of the time
+  const fams = [...new Set([tex[0], tex[1], ...(r.chance(0.4) ? [obj[0]] : []), ...tex.slice(2), ...obj])];
+  const sources: Scene[] = [];
+  const layers: Layer[] = [];
+  const anims: Scene['anims'] = {};
+  let budget = 5;
+  for (const fam of fams) {
+    if (layers.length >= nLayers) break;
+    const sc = generate(`${seed}:${fam}`, fam);
+    const l = mainLayer(r, sc);
+    const c = cost(l);
+    if (c > budget || (c >= 3 && layers.some(x => cost(x) >= 3))) continue;
+    if (OBJECTS.includes(fam) && layers.some(x => !fullFrame(x) && x.shape.type !== 'weave')) continue;   // one object at most
+    budget -= c;
+    sources.push(sc);
+    layers.push(adopt(sc, l, anims));
+  }
+  // the most frame-filling layer goes to the bottom: it is the ground the others read
+  layers.sort((a, b) => Number(fullFrame(b)) - Number(fullFrame(a)) || cost(b) - cost(a));
+  layers.forEach((l, i) => { if (i > 0) wire(r, l, layers.slice(0, i)); });
+  // half the time the hybrid speaks one colour language
+  if (r.chance(0.5)) { const pal = r.pick(layers).shade.palette; for (const l of layers) if (r.chance(0.7)) l.shade.palette = [...pal] as Layer['shade']['palette']; }
+  const base = sources[0];
+  const lights = sources.flatMap(s => s.lights ?? []).slice(0, Math.min(MAX_LIGHTS, 4)).map(l => ({ ...l, id: newId() }));
+  return {
+    ...clone(base), name: `Crisol · ${seed}`, layers, anims, lights, groups: [],
+    meta: { ...(base.meta ?? {}), archetype: 'crisol', seed },
+  } as Scene;
+}
+
+/** cross the current scene with another one: a few of its layers come in on top and read what is there */
+export function cross(a: Scene, b: Scene, seed = newSeed()): Scene {
+  const r = rng('cruce:' + seed);
+  const out = clone(a);
+  out.anims = { ...(a.anims ?? {}) };
+  const take = b.layers.filter(l => l.visible).sort(() => r() - 0.5).slice(0, r.pick([1, 1, 2]));
+  let budget = 6 - out.layers.reduce((s, l) => s + cost(l), 0);
+  for (const l of take) {
+    if (cost(l) > budget) continue;
+    budget -= cost(l);
+    const nl = adopt(b, l, out.anims);
+    wire(r, nl, out.layers);
+    out.layers.push(nl);
+  }
+  if (out.layers.length === a.layers.length) {
+    // nothing affordable fits on top: swap one of the upper layers for one of the other scene's
+    const pool = b.layers.filter(l => l.visible);
+    const up = out.layers.map((_, i) => i).filter(i => i > 0);
+    const at = up.length ? r.pick(up) : -1;
+    const incoming = pool.length ? r.pick(pool) : null;
+    if (at >= 0 && incoming) {
+      const freed = cost(out.layers[at]);
+      if (cost(incoming) <= budget + freed) {
+        for (const k of Object.keys(out.anims)) if (k.startsWith(out.layers[at].id + '.')) delete out.anims[k];
+        const nl = adopt(b, incoming, out.anims);
+        wire(r, nl, out.layers.slice(0, at));
+        out.layers[at] = nl;
+      }
+    }
+  }
+  // and the wiring of the rest is shaken a little every time, so no two crosses look alike
+  out.layers.forEach((l, i) => { if (i > 0 && r.chance(0.5)) l.influences = [randomInfluence(r, l, true), ...(r.chance(0.4) ? [randomInfluence(r, l, false)] : [])]; });
+  out.name = `${a.name} × ${b.name}`.slice(0, 80);
+  out.meta = { ...(out.meta ?? {}), seed };
+  return out;
+}
+
+/** variation that also reaches the wiring: influence amounts drift, and now and then one is rewired */
+export function mutate(src: Scene, seed = newSeed(), amount = 0.25): Scene {
+  const out = mutateBase(src, seed, amount);
+  const r = rng('mut-infl:' + seed);
+  out.layers.forEach((l, i) => {
+    if (!l.influences?.length) { if (i > 0 && src.meta?.archetype === 'crisol' && r.chance(amount)) l.influences = [randomInfluence(r, l, true)]; return; }
+    l.influences = l.influences.map((inf, k) => r.chance(amount * 0.6) ? randomInfluence(r, l, k === 0)
+      : { ...inf, amount: +(inf.amount * (1 + (r() - 0.5) * amount * 2.5)).toFixed(3) });
+  });
+  return out;
+}
+
+// a few hybrids worth keeping, as templates (the seed reproduces them exactly)
+for (const [key, seed, label] of [
+  ['crisol1', 'vfpnz', 'Crisol · Hebras sobre bloques'],
+  ['crisol2', 'vhyh4', 'Crisol · Pasillo con anillos'],
+  ['crisol3', 'vdguu', 'Crisol · Escamas y cinta'],
+  ['crisol4', 'v0', 'Crisol · Orbe que se funde'],
+] as const) {
+  PRESETS[key] = () => ({ ...crucible(seed), name: label });
+  PRESET_LABELS[key] = label;
 }

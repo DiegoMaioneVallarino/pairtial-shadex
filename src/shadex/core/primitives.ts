@@ -525,7 +525,12 @@ vec3 sx_lin(vec3 c){ return pow(c,vec3(2.2)); }
 float sx_pp(float t){ return 1.-abs(fract(t*.5)*2.-1.); } // ping-pong 0..1..0
 // palette mode, set by each layer before it shades: 0 ramp a→b→c · 1 cosine (IQ) built from the 3 colours
 float sx_PM=0., sx_PF=1., sx_PS=.33;
+// influences: what the previous layer left (premultiplied colour, last normal and palette coordinate), the scene
+// composited so far, and this layer's palette offset / per-parameter modulation
+vec4 sx_IN=vec4(0.); vec3 sx_INN=vec3(0.,0.,1.); float sx_INT=0.; vec3 sx_COL=vec3(0.);
+vec3 sx_HN=vec3(0.,0.,1.); float sx_HT=0.; float sx_TOFF=0., sx_IV0=0., sx_IV1=0.;
 vec3 sx_pal(vec3 a,vec3 b,vec3 c,float t){
+  t+=sx_TOFF;
   if(sx_PM>.5){
     vec3 w=.5+.5*cos(TAU*(sx_PF*t+vec3(0.,1.,2.)*sx_PS));
     return mix(a+(c-a)*w,b,.2);

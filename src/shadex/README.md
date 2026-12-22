@@ -272,10 +272,49 @@ subdivididos**, **Pasillo en espejo**, **Anillos espectrales**, **Telaraña de p
 **Subdivisión holográfica** y **Telaraña iterada**. El generador tiene el estilo **Tejido 2D**, y el de **Viaje**
 incluye ahora vuelos, pasillos, cubos y bloques.
 
+## Influencias y Crisol: combinar todo para obtener lo imprevisto
+
+Las capas ya no solo se apilan: cada una puede **leer lo que hay debajo** y usarlo píxel a píxel.
+Admite hasta dos influencias por capa (`layer.influences`).
+
+- **Lee** (`source`): `below`, la capa justo debajo, o `scene`, toda la escena compuesta hasta ese punto.
+- **Su** (`channel`): `luz` (brillo), `tono` (coordenada de paleta), `relieve` (inclinación de su normal) o
+  `cobertura` (dónde hay forma).
+- **Y la usa para** (`target`):
+  - `warp`: desplazar el espacio. Con relieve funciona como una refracción a través de la capa de abajo.
+  - `remap`: lo de abajo pasa a ser las coordenadas de esta capa (brillo → x, tono → y). Produce patrones que
+    no existen en ninguna de las dos.
+  - `time`: adelantar o retrasar su tiempo.
+  - `scale`: escalar.
+  - `tint`: desplazar la paleta.
+  - `mask`: recortarse. Con cantidad negativa, invertido.
+  - `param`: modular cualquier parámetro de la forma. Por ejemplo, la torsión del accidente según el relieve de
+    un Voronoi.
+- `amount` es animable, como cualquier otro valor.
+
+**Crisol** (estilo del generador, y un tercio de las veces en "Cualquier estilo") construye híbridos:
+- Toma la capa principal de escenas generadas en familias distintas: el suelo y la capa media salen de texturas
+  (viajes, tejidos, campos, cintas), y como mucho hay un objeto encima.
+- Respeta un presupuesto de coste: como mucho una capa pesada, como un viaje o un volumen 3D.
+- Pone abajo la capa que llena el encuadre.
+- Conecta cada capa superior con lo de abajo mediante influencias. La primera siempre es estructural (espacio,
+  remapeo, tiempo o parámetro) y la segunda colorea o recorta. Las influencias van en cascada: la tercera capa
+  lee a la segunda, que ya leyó a la primera.
+- Si dos capas llenan el encuadre, la de arriba se mezcla en pantalla, suma o multiplicación.
+
+**Cruzar** mete capas de otra escena en la tuya, conectadas con influencias. Si no caben, sustituye una de las
+superiores, y siempre recablea algo. **Variar esta** también deriva las cantidades y a veces recablea.
+
+En Explorar, las propuestas que salen planas, quemadas o con grano (contraste, exposición y salto entre píxeles
+medidos en la miniatura) se descartan y se regeneran solas, hasta tres veces.
+
+Plantillas de ejemplo: **Crisol · Hebras sobre bloques**, **Pasillo con anillos**, **Escamas y cinta** y **Orbe
+que se funde**. La semilla las reproduce exactas.
+
 ## Generar y explorar
 
 `generate(seed?, archetype?)` crea una escena aleatoria pero coherente a partir de un **arquetipo**
-(`orbe`, `fibras`, `luz`, `cosmos`, `viaje`, `tejido`, `objeto3d`, `seda`, `vidrio`, `volumen`, `liquido`, `simbolo`, `claro`) y reglas fijas:
+(`crisol`, `orbe`, `fibras`, `luz`, `cosmos`, `viaje`, `tejido`, `objeto3d`, `seda`, `vidrio`, `volumen`, `liquido`, `simbolo`, `claro`) y reglas fijas:
 
 - color: un tono base de familias agradables + una armonía (análoga, complementaria dividida, triádica, monocroma); el fondo siempre teñido por la paleta
 - composición: el elemento principal en un tercio; luces y elementos secundarios lo equilibran
