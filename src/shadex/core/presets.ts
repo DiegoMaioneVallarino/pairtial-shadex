@@ -263,6 +263,102 @@ export const PRESETS: Record<string, () => Scene> = {
       { exposure: 1, tonemap: 0.3, contrast: 1.05, saturation: 1.05, vignette: 0.2, grain: 0.06, linear: 0 });
   },
 
+  vuelo: () => {
+    const trip = makeLayer('accum', 'emit', {
+      name: 'Vuelo por el fractal', palette: ['#5e3618', '#97a0aa', '#f2c457'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { repeat: 0, path: 2, reading: 3, geoA: 10, geoB: 0, steps: 92, speed: 1, scale: 1, twist: 0, glitch: 0, light: 0, ao: 0.8, reflect: 0.45, edges: 0, fisheye: 0 },
+      shade: { flow: 0, intensity: 1.25, base: 1, mirror: 0.25, spec: 1.2, opacity: 1 },
+    });
+    return scene('Vuelo por el fractal', 1.6, { base: '#000000', drift: 0, points: [off, off, off, off] }, [trip], { exposure: 1, tonemap: 0.3, contrast: 1.02, saturation: 1.05, vignette: 0.2, grain: 0.06, linear: 0 });
+  },
+
+  pasillo: () => {
+    const trip = makeLayer('accum', 'emit', {
+      name: 'Pasillo abstracto', palette: ['#140a05', '#b5784a', '#ffe2b4'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { repeat: 0, path: 1, reading: 3, geoA: 11, geoB: 0, steps: 100, speed: 1, scale: 1, twist: 0, glitch: 0, light: 0, ao: 0.7, edges: 0.9, reflect: 0 },
+      shade: { flow: 0, intensity: 1.3, base: 1, mirror: 0.3, spec: 1.4, opacity: 1 },
+    });
+    return scene('Pasillo abstracto', 1.6, { base: '#000000', drift: 0, points: [off, off, off, off] }, [trip], { exposure: 1, tonemap: 0.3, contrast: 1.02, saturation: 1.05, vignette: 0.2, grain: 0.06, linear: 0 });
+  },
+
+  cubos: () => {
+    const trip = makeLayer('accum', 'emit', {
+      name: 'Campo de cubos translúcidos', palette: ['#000000', '#c8642a', '#ffe8a8'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { repeat: 0, path: 0, reading: 1, memMode: 1, geoA: 12, geoB: 0, steps: 56, speed: 3, scale: 1, size: 0.24, disorder: 0.5, thick: 0.035, blur: 0.6, fisheye: 1, spin: 0.375, twist: 0, glitch: 0 },
+      shade: { flow: 0, intensity: 1.5, base: 1, mirror: 0.15, spec: 0.5, opacity: 1 },
+    });
+    return scene('Campo de cubos translúcidos', 1.6, { base: '#000000', drift: 0, points: [off, off, off, off] }, [trip], { exposure: 1, tonemap: 0.3, contrast: 1.02, saturation: 1.05, vignette: 0.2, grain: 0.06, linear: 0 });
+  },
+
+  bloques: () => {
+    const trip = makeLayer('accum', 'emit', {
+      name: 'Bloques subdivididos', palette: ['#1a0e06', '#d9733a', '#ffd9b0'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { repeat: 0, path: 3, reading: 3, geoA: 13, geoB: 0, steps: 96, speed: 1, scale: 1, disorder: 0.5, twist: 0, glitch: 0, light: 1, ao: 0.8, shadow: 0.8, sss: 0.8, reflect: 0.3, fisheye: 0.35 },
+      shade: { flow: 0, intensity: 1.15, base: 1, mirror: 0.2, spec: 1.1, opacity: 1 },
+    });
+    return scene('Bloques subdivididos', 1.6, { base: '#000000', drift: 0, points: [off, off, off, off] }, [trip], { exposure: 1, tonemap: 0.3, contrast: 1.02, saturation: 1.05, vignette: 0.2, grain: 0.06, linear: 0 });
+  },
+
+  pasilloespejo: () => {
+    const trip = makeLayer('accum', 'emit', {
+      name: 'Pasillo en espejo', palette: ['#1a0d3a', '#b46cd8', '#ffffff'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { repeat: 0, path: 1, reading: 0, geoA: 11, geoB: 0, steps: 64, speed: 0.6, scale: 0.8, twist: 0.25, glitch: 0.35, facet: 0.4, mirrorGain: 4.5 },
+      shade: { flow: 0.02, intensity: 1.15, base: 0.3, mirror: 0.9, spec: 1.2, opacity: 1 },
+      color: { mode: 'cosine', freq: 1, spread: 0.3 },
+    });
+    return scene('Pasillo en espejo', 1.6, { base: '#000000', drift: 0, points: [off, off, off, off] }, [trip], { exposure: 1, tonemap: 0.3, contrast: 1.02, saturation: 1.05, vignette: 0.2, grain: 0.06, linear: 0 });
+  },
+
+  anillos: () => {
+    const w = makeLayer('weave', 'emit', {
+      name: 'Anillos espectrales', palette: ['#08108a', '#3f8cff', '#ffffff'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { motif: 0, scale: 8, iterate: 3, drift: 0.25, scroll: 0.5, flow: 0, coverage: 0, relief: 0, ink: 0, anim: 1 },
+      shade: { flow: 0, intensity: 1.6, base: 1, mirror: 0, spec: 0, opacity: 1 },
+    });
+    return scene('Anillos espectrales', 1.6, { base: '#000000', drift: 0, points: [off, off, off, off] }, [w], { exposure: 1, tonemap: 0.3, contrast: 1.02, saturation: 1.05, vignette: 0.2, grain: 0.06, linear: 0 });
+  },
+
+  perspex: () => {
+    const w = makeLayer('weave', 'silk', {
+      name: 'Telaraña de perspex', palette: ['#0a0302', '#d0461a', '#ffd27a'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { motif: 1, scale: 4, web: 0.07, iterate: 1, scroll: 0, coverage: 0, relief: 2.5, ink: 0.7, anim: 1 },
+      shade: { light: 1.3, sheen: 1, gloss: 32, shadow: 0.6, rim: 0.5, opacity: 1, flow: 0 },
+    });
+    const sc = scene('Telaraña de perspex', 1.6, { base: '#000000', drift: 0, points: [off, off, off, off] }, [w], { exposure: 1, tonemap: 0.3, contrast: 1.02, saturation: 1.05, vignette: 0.2, grain: 0.06, linear: 0 });
+    sc.anims = { [`${w.id}.transform.rotation`]: { min: 0, max: 6.283, speed: 0.02, phase: 0, ease: 'linear', hold: 0, loop: true } };
+    return sc;
+  },
+
+  flujo: () => {
+    const w = makeLayer('weave', 'glow', {
+      name: 'Hebras de flujo', palette: ['#3a1a7a', '#ff7a59', '#ffe9a8'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { motif: 2, scale: 30, width: 0.04, strands: 5, iterate: 1, scroll: 0.05, coverage: 1, relief: 0, ink: 0, anim: 1 },
+      shade: { intensity: 1.2, core: 1.1, fill: 0.7, halo: 0.15, edge: 0, flow: 0, falloff: 0 },
+      color: { mode: 'cosine', freq: 3, spread: 0.4 },
+    });
+    return scene('Hebras de flujo', 1.6, { base: '#05030a', drift: 0, points: [off, off, off, off] }, [w], { exposure: 1, tonemap: 0.3, contrast: 1.02, saturation: 1.05, vignette: 0.2, grain: 0.06, linear: 0 });
+  },
+
+  subdivision: () => {
+    const w = makeLayer('weave', 'holo', {
+      name: 'Subdivisión aleatoria', palette: ['#2a1a3a', '#9a8ce0', '#fff4ea'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { motif: 3, scale: 3, margin: 0.35, iterate: 1, scroll: 0.1, coverage: 0, relief: 2, ink: 0.4, anim: 0.5 },
+      shade: { flow: 0.03, base: 0.3, film: 0.75, thickness: 1.4, bands: 0.35, bandFreq: 9, bandAngle: 0.8, sparkle: 0.4, sparkleSize: 0.005, gloss: 1, opacity: 1 },
+    });
+    return scene('Subdivisión aleatoria', 1.6, { base: '#07060c', drift: 0, points: [off, off, off, off] }, [w], { exposure: 1, tonemap: 0.3, contrast: 1.02, saturation: 1.05, vignette: 0.2, grain: 0.06, linear: 0 }, 1, [
+      makeLight({ name: 'Barrido', kind: 'sweep', x: 0, y: 0, radius: 0.08, rotation: 0.7, intensity: 1.3, color: '#ffffff', height: 0.5, orbit: 0.9, speed: 0.2, aspect: 0.5 }),
+    ]);
+  },
+
+  telarana: () => {
+    const w = makeLayer('weave', 'emit', {
+      name: 'Telaraña iterada', palette: ['#06121e', '#2fa3c4', '#f4fbff'], warp: { amount: 0, scale: 1, speed: 0 },
+      shape: { motif: 1, scale: 5, web: 0.08, iterate: 3, drift: 0.18, scroll: 0.2, flow: 0.3, coverage: 0, relief: 1.5, ink: 0.5, anim: 0.7 },
+      shade: { flow: 0, intensity: 1.2, base: 1, mirror: 0.4, spec: 1, opacity: 1 },
+    });
+    return scene('Telaraña iterada', 1.6, { base: '#000000', drift: 0, points: [off, off, off, off] }, [w], { exposure: 1, tonemap: 0.3, contrast: 1.02, saturation: 1.05, vignette: 0.2, grain: 0.06, linear: 0 });
+  },
+
   dado: () => {
     const die = makeLayer('volume', 'holo', {
       name: 'Dado holográfico', palette: ['#1d1a3a', '#8c8fd8', '#f4f2ff'], warp: { amount: 0, scale: 1, speed: 0 },
@@ -617,7 +713,7 @@ export const PRESETS: Record<string, () => Scene> = {
 };
 
 export const PRESET_LABELS: Record<string, string> = {
-  esfera: 'Esfera Apple (resplandor espacial)', espejo: 'Espejo fractal (Happy Accident)', membranas: 'Celosía translúcida (membranas de luz)', estrellas: 'Nido de estrellas (kaliset)', marabajo: 'Mar desde abajo (oleaje, rayos de luz)', celosiaespejo: 'Mezcla · Accidente en celosía', dadoespejo: 'Mezcla · Dado en espejo', transmuta: 'Mezcla · Tubos ↔ cajas (se transforman)', membranasmar: 'Mezcla · Membranas del mar', nidogiroide: 'Mezcla · Estrellas en giroide',
+  esfera: 'Esfera Apple (resplandor espacial)', espejo: 'Espejo fractal (Happy Accident)', membranas: 'Celosía translúcida (membranas de luz)', estrellas: 'Nido de estrellas (kaliset)', marabajo: 'Mar desde abajo (oleaje, rayos de luz)', celosiaespejo: 'Mezcla · Accidente en celosía', dadoespejo: 'Mezcla · Dado en espejo', transmuta: 'Mezcla · Tubos ↔ cajas (se transforman)', membranasmar: 'Mezcla · Membranas del mar', nidogiroide: 'Mezcla · Estrellas en giroide', vuelo: 'Vuelo por el fractal (Menger, recorrido)', pasillo: 'Pasillo abstracto (líneas de curvatura)', cubos: 'Campo de cubos translúcidos', bloques: 'Bloques subdivididos (sol, sombras, translucidez)', pasilloespejo: 'Mezcla · Pasillo en espejo', anillos: 'Tejido · Anillos espectrales', perspex: 'Tejido · Telaraña de perspex', flujo: 'Tejido · Hebras de flujo', subdivision: 'Tejido · Subdivisión holográfica', telarana: 'Tejido · Telaraña iterada',
   nebulosa: 'Nebulosa (campo procedural, estrellas)', pulso: 'Pulso (anillo fractal, aberración, bucle)', arcoiris: 'Arcoíris suave (polar, espectro)', nudo35: 'Nudo (3, 5) con filetes', dado: 'Dado holográfico (3D, holofoil)', celosia: 'Celosía de vidrio (3D, dispersión)', tunel: 'Túnel de cajas (3D, glow volumétrico)', giroide: 'Giroide (3D, seda)',
   hopf: 'Fibración de Hopf', nudo: 'Nudo tórico', laminas: 'Láminas iridiscentes', mosaico: 'Mosaico hexagonal',
   liquido: 'Fusión líquida (fusión, transformación, barrido)', flor: 'Flor de luz (símbolo, máscara, animación)', materiallab: 'Esfera de luz (Material Lab)', bisel: 'Emblema biselado',

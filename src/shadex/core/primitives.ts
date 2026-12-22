@@ -176,39 +176,72 @@ export const SHAPES: Record<ShapeType, PrimitiveDef & { instanced: boolean; maxI
     ],
   },
   accum: {
-    label: 'Viaje fractal', hint: 'Paradigma de luz acumulada: elige cómo se dobla el espacio, qué geometría se atraviesa y cómo la lee el rayo. Úsalo con el material Emisión',
+    label: 'Viaje fractal', hint: 'Paradigma de luz acumulada: elige cámara, cómo se dobla el espacio, qué geometría se atraviesa y cómo la lee el rayo. Úsalo con el material Emisión',
     instanced: false,
     params: [
       p('repeat', 'Disposición', 0, 1, 0, 1, { int: true, options: ['Repetida (viaje infinito)', 'Objeto único (en órbita)'], group: 'Viaje' }),
+      p('path', 'Recorrido de cámara', 0, 3, 0, 1, { int: true, options: ['Recta', 'Pasillo serpenteante', 'Recorrido por puntos (spline)', 'Sobrevuelo (mirando abajo)'], group: 'Viaje' }),
       p('steps', 'Pasos (calidad y coste)', 16, 120, 60, 1, { int: true, safe: [48, 70], group: 'Viaje' }),
       p('speed', 'Velocidad de viaje', 0, 3, 1, 0.01, { safe: [0.5, 1.2], group: 'Viaje' }),
-      p('scale', 'Escala de celda', 0.3, 3, 1, 0.01, { safe: [0.8, 1.3], group: 'Viaje' }),
+      p('scale', 'Escala de celda', 0.2, 3, 1, 0.01, { safe: [0.8, 1.3], group: 'Viaje' }),
       p('camX', 'Cámara horizontal', -0.8, 0.8, 0, 0.01, { safe: [-0.4, 0.4], group: 'Viaje' }),
       p('camY', 'Cámara vertical', -0.8, 0.8, 0, 0.01, { safe: [-0.3, 0.3], group: 'Viaje' }),
       p('fisheye', 'Ojo de pez', 0, 1, 0, 0.01, { safe: [0, 1], group: 'Viaje' }),
       p('spin', 'Giro de cámara / del objeto', -2, 2, 0, 0.005, { safe: [0.1, 0.4], group: 'Viaje' }),
+      p('blur', 'Desenfoque del rayo', 0, 1, 0, 0.01, { safe: [0, 0.4], group: 'Viaje' }),
       p('twist', 'Torsión con la profundidad', -3, 3, 1, 0.01, { safe: [0.7, 1.3], group: 'Espacio' }),
       p('glitch', 'Matriz rota (el “accidente”)', 0, 1, 1, 0.01, { safe: [0.7, 1], group: 'Espacio' }),
       p('wave', 'Oleaje del espacio', 0, 2, 0, 0.01, { safe: [0, 0.6], group: 'Espacio' }),
+      p('facet', 'Rugosidad facetada', 0, 1, 0, 0.01, { safe: [0, 0.5], group: 'Espacio' }),
       p('fold', 'Plegado fractal (kaliset)', 0, 5, 0, 1, { int: true, safe: [0, 2], group: 'Espacio' }),
       p('form', 'Forma del plegado', 0.3, 0.8, 0.53, 0.005, { safe: [0.5, 0.56], group: 'Espacio' }),
-      p('geoA', 'Geometría', 0, 9, 0, 1, { int: true, options: ['Tubos y planos (Happy Accident)', 'Celosía doble (Shane)', 'Giroide', 'Cajas', 'Toros', 'Octaedros', 'Dados', 'Marcos', 'Prismas de superfórmula', 'Oleaje'], group: 'Geometría' }),
-      p('geoB', 'Segunda geometría', 0, 10, 0, 1, { int: true, options: ['Ninguna', 'Tubos y planos (Happy Accident)', 'Celosía doble (Shane)', 'Giroide', 'Cajas', 'Toros', 'Octaedros', 'Dados', 'Marcos', 'Prismas de superfórmula', 'Oleaje'], group: 'Geometría' }),
+      p('geoA', 'Geometría', 0, 13, 0, 1, { int: true, options: ['Tubos y planos (Happy Accident)', 'Celosía doble (Shane)', 'Giroide', 'Cajas', 'Toros', 'Octaedros', 'Dados', 'Marcos', 'Prismas de superfórmula', 'Oleaje', 'Menger multicapa (madera, metal, oro)', 'Pasillo facetado', 'Cajas con desorden', 'Bloques subdivididos'], group: 'Geometría' }),
+      p('geoB', 'Segunda geometría', 0, 14, 0, 1, { int: true, options: ['Ninguna', 'Tubos y planos (Happy Accident)', 'Celosía doble (Shane)', 'Giroide', 'Cajas', 'Toros', 'Octaedros', 'Dados', 'Marcos', 'Prismas de superfórmula', 'Oleaje', 'Menger multicapa (madera, metal, oro)', 'Pasillo facetado', 'Cajas con desorden', 'Bloques subdivididos'], group: 'Geometría' }),
       p('morph', 'Transformación A → B', 0, 1, 0.5, 0.01, { safe: [0.3, 0.7], group: 'Geometría' }),
       p('union', 'Fusión A + B', 0, 1, 0, 0.01, { safe: [0, 0.6], group: 'Geometría' }),
       p('size', 'Tamaño del objeto', 0.05, 0.45, 0.24, 0.005, { safe: [0.18, 0.3], group: 'Geometría' }),
       p('radius', 'Grosor (tubos, barras, láminas)', 0.02, 0.45, 0.175, 0.005, { safe: [0.12, 0.24], group: 'Geometría' }),
       p('planes', 'Planos entre tubos', 0, 1, 1, 0.01, { safe: [0.6, 1], group: 'Geometría' }),
+      p('disorder', 'Desorden / huecos', 0, 1, 0.5, 0.01, { safe: [0.3, 0.7], group: 'Geometría' }),
       p('sfM', 'Puntas de la superfórmula', 0, 12, 5, 0.5, { safe: [3, 7], group: 'Geometría' }),
       p('sfN', 'Curvatura de la superfórmula', 0.2, 8, 1.5, 0.05, { safe: [0.8, 3], group: 'Geometría' }),
       p('reading', 'Lectura del rayo', 0, 3, 0, 1, { int: true, options: ['Espejo acumulado (Happy Accident)', 'Membranas de luz (Shane)', 'Nido de estrellas (kaliset)', 'Superficie sólida'], group: 'Lectura' }),
       p('normals', 'Normales del espejo', 0, 1, 0, 1, { int: true, options: ['Rápidas', 'Precisas (más coste)'], group: 'Lectura' }),
-      p('thick', 'Grosor de membrana', 0.003, 0.05, 0.0125, 0.0005, { safe: [0.01, 0.018], group: 'Lectura' }),
+      p('mirrorGain', 'Exposición del espejo (×2ⁿ)', -4, 8, 0, 0.1, { safe: [0, 0], group: 'Lectura' }),
+      p('memMode', 'Membranas', 0, 1, 0, 1, { int: true, options: ['Con luz puntual (Lattice)', 'Acumulación suave (Cube Field)'], group: 'Lectura' }),
+      p('thick', 'Grosor de membrana', 0.003, 0.06, 0.0125, 0.0005, { safe: [0.01, 0.018], group: 'Lectura' }),
       p('iter', 'Iteraciones de estrellas', 4, 16, 13, 1, { int: true, safe: [11, 14], group: 'Lectura' }),
       p('fade', 'Desvanecido de estrellas', 0.5, 0.9, 0.73, 0.005, { safe: [0.7, 0.76], group: 'Lectura' }),
       p('tighten', 'Estrellas ceñidas a la geometría', 0, 1, 0, 0.01, { safe: [0, 0.6], group: 'Lectura' }),
+      p('light', 'Luz de la superficie', 0, 1, 0, 1, { int: true, options: ['Puntual junto a la cámara', 'Sol con cielo'], group: 'Superficie' }),
+      p('ao', 'Oclusión ambiental', 0, 1, 0.6, 0.01, { safe: [0.4, 0.9], group: 'Superficie' }),
+      p('shadow', 'Sombras suaves', 0, 1, 0, 0.01, { safe: [0, 0.8], group: 'Superficie' }),
+      p('sss', 'Translucidez (subsuperficie)', 0, 1, 0, 0.01, { safe: [0, 0.8], group: 'Superficie' }),
+      p('reflect', 'Reflejo (un rebote)', 0, 1, 0, 0.01, { safe: [0, 0.6], group: 'Superficie' }),
+      p('edges', 'Líneas de curvatura', 0, 1, 0, 0.01, { safe: [0, 0.8], group: 'Superficie' }),
       p('shafts', 'Rayos de luz', 0, 2, 0, 0.01, { safe: [0, 1], group: 'Extras' }),
       p('bubbles', 'Burbujas', 0, 1, 0, 0.01, { safe: [0, 0.8], group: 'Extras' }),
+    ],
+  },
+  weave: {
+    label: 'Tejido 2D', hint: 'Paradigma 2D: un motivo (anillos, Voronoi con telaraña, hebras de flujo, subdivisión) en un espacio que se itera, se arrastra y se desplaza. Con relieve y contornos funciona con cualquier material',
+    instanced: false,
+    params: [
+      p('motif', 'Motivo', 0, 3, 0, 1, { int: true, options: ['Anillos espectrales', 'Celdas Voronoi con telaraña', 'Hebras de flujo', 'Subdivisión aleatoria'], group: 'Motivo' }),
+      p('scale', 'Escala', 1, 40, 8, 0.1, { safe: [5, 12], group: 'Motivo' }),
+      p('width', 'Grosor de línea', 0.005, 0.3, 0.06, 0.001, { safe: [0.03, 0.1], group: 'Motivo' }),
+      p('web', 'Telaraña (Voronoi)', 0, 0.3, 0.07, 0.005, { safe: [0.05, 0.1], group: 'Motivo' }),
+      p('strands', 'Largo de hebras', 2, 8, 5, 1, { int: true, safe: [4, 6], group: 'Motivo' }),
+      p('margin', 'Margen de subdivisión', 0.1, 0.45, 0.35, 0.005, { safe: [0.25, 0.4], group: 'Motivo' }),
+      p('anim', 'Animación del motivo', 0, 2, 1, 0.01, { safe: [0.5, 1.2], group: 'Motivo' }),
+      p('seed', 'Variante', 0, 100, 3, 1, { int: true, group: 'Motivo' }),
+      p('iterate', 'Iteraciones del espacio', 1, 4, 1, 1, { int: true, safe: [1, 3], group: 'Espacio' }),
+      p('drift', 'Deriva entre iteraciones', 0, 1, 0.25, 0.01, { safe: [0.15, 0.35], group: 'Espacio' }),
+      p('flow', 'Arrastre por flujo', 0, 1, 0, 0.01, { safe: [0, 0.4], group: 'Espacio' }),
+      p('scroll', 'Desplazamiento', 0, 2, 0.3, 0.01, { safe: [0.1, 0.6], group: 'Espacio' }),
+      p('coverage', 'Cobertura', 0, 1, 0, 1, { int: true, options: ['Campo completo', 'Solo líneas y figuras'], group: 'Relieve' }),
+      p('relief', 'Relieve', 0, 4, 1, 0.01, { safe: [0.5, 1.5], group: 'Relieve' }),
+      p('ink', 'Contornos de tinta', 0, 1, 0, 0.01, { safe: [0, 0.6], group: 'Relieve' }),
     ],
   },
   field: {
@@ -868,11 +901,85 @@ vec2 sx_bubble(vec2 uv,float sc,float T){
 float sx_sfr(float a,float m,float n){ float e=n*.85+.3; return pow(pow(abs(cos(m*a*.25)),e)+pow(abs(sin(m*a*.25)),e),-1./max(n,.05)); }
 float sx_seaH(vec2 xz,float T){ vec2 uv=xz+T*.5; float amp=.6,v=0.; for(int i=0;i<3;i++){ v+=sx_seaOct(uv)*amp; amp*=.3; uv*=2.; } return v; }
 // geometry library. P: cell units (already divided by the cell scale). rep: object geometries repeat per cell
-float sx_geo(vec3 P,float g,float rep,float sz,float rad,float planes,float sm,float sn,float T,inout float tag){
+float sx_sminP(float a,float b,float k){ float h=clamp(.5+.5*(b-a)/k,0.,1.); return mix(b,a,h)-k*h*(1.-h); }
+float sx_smaxS(float a,float b,float k){ float f=max(0.,1.-abs(b-a)/k); return max(a,b)+k*.25*f*f; }
+vec2 sx_h22(vec2 p){ return vec2(sx_hash(p),sx_hash(p+17.31)); }
+float sx_box2(vec2 p,vec2 b,float r){ vec2 d=abs(p)-b+r; return min(max(d.x,d.y),0.)+length(max(d,0.))-r; }
+float sx_extr(float sdf,float pz,float h,float r){ vec2 w=vec2(sdf,abs(pz)-h)+r; return min(max(w.x,w.y),0.)+length(max(w,0.))-r; }
+vec3 sx_tri(vec3 x){ return abs(x-floor(x)-.5); }
+float sx_surfF(vec3 p){ return dot(sx_tri(p*.5+sx_tri(p*.25).yzx),vec3(.666)); }
+vec2 sx_corr(float z){ float s=sin(z/24.)*cos(z/12.); return vec2(s*12.,0.); }
+// random 2D subdivision of offset brick cells (after Shane): local coords, size and ids of the sub-cell
+void sx_subdiv(vec2 q0,float T,float mgn,out vec2 q,out vec2 dim,out vec2 iq,out vec2 idd){
+  vec2 sc=vec2(3.); q=q0; vec2 offs=vec2(0.); iq=floor(q/sc)+.5;
+  if(mod(iq.y-.5,2.)>.5){ q.x-=sc.x*.5; iq=floor(q/sc)+.5; offs.x+=.5; }
+  q-=iq*sc; iq+=offs;
+  vec2 lo=-sc*.5, hi=sc*.5; idd=vec2(0.); vec2 ro=sx_h22(iq+.07);
+  for(int i=0;i<3;i++){
+    vec2 rs=idd+(ro+vec2(3.,5.)/float(i+1)*117.3);
+    vec2 ra=sin(TAU*rs+T)*.5*(1.-mgn*2.)+.5;
+    vec2 sp=mix(lo,hi,ra); vec2 st=step(0.,q-sp);
+    idd+=st/pow(2.,float(i)); lo=mix(lo,sp,st); hi=mix(sp,hi,st);
+  }
+  dim=hi-lo; vec2 c=mix(lo,hi,.5); q-=c; iq+=c/sc;
+}
+float sx_hfB(vec2 p){ float x=min(abs(p.x)/2.,1.)*.7+.3; float h=dot(sin(p*2.-cos(p.yx*3.)*1.5),vec2(.25))+.5; return clamp(h*x,0.,1.); }
+// geometry library. P: cell units (already divided by the cell scale). rep: object geometries repeat per cell
+float sx_geo(vec3 P,float g,float rep,float sz,float rad,float planes,float sm,float sn,float dis,float T,inout float tag){
   if(g<.5){ vec3 a=abs(fract(P)-.5); return min(length(a.xy)-rad,min(a.x,a.y)+1e-3+(1.-planes)*2.); }
   if(g<1.5) return sx_shL(P);
   if(g<2.5) return (abs(dot(sin(P*TAU),cos(P.yzx*TAU)))-rad*2.)/(TAU*1.6);
-  if(g>8.5) return (.55+sx_seaH(P.xz*1.2,T)*.25-P.y)*.45;
+  if(g>8.5&&g<9.5) return (.55+sx_seaH(P.xz*1.2,T)*.25-P.y)*.45;
+  if(g>9.5&&g<10.5){
+    // Menger lattice of the "Fractal Flythrough" (Shane): metal tubing + timber panels with gold strips
+    vec3 p=abs(fract(P/4.)*4.-2.);
+    float tube=min(max(p.x,p.y),min(max(p.y,p.z),max(p.x,p.z)))-4./3.-.015;
+    p=abs(fract(P/2.)*2.-1.);
+    tube=max(tube,sx_sminP(max(p.x,p.y),sx_sminP(max(p.y,p.z),max(p.x,p.z),.05),.05)-2./3.);
+    float panel=sx_sminP(max(p.x,p.y),sx_sminP(max(p.y,p.z),max(p.x,p.z),.125),.125)-.5;
+    float strip=step(p.x,.75)*step(p.y,.75)*step(p.z,.75);
+    panel-=strip*.025;
+    vec3 p2=abs(fract(P*2.)*.5-.25);
+    panel=max(abs(panel),abs(min(p2.x,min(p2.y,p2.z))-.05))-.0425;
+    p=abs(fract(P*1.5)/1.5-1./3.);
+    tube=max(tube,min(max(p.x,p.y),min(max(p.y,p.z),max(p.x,p.z)))-2./9.+.025);
+    p=abs(fract(P*3.)/3.-1./6.);
+    tube=max(tube,min(max(p.x,p.y),min(max(p.y,p.z),max(p.x,p.z)))-1./9.-.035);
+    tag=tube<panel?.5:(strip>.5?1.:.08);
+    return min(panel,tube);
+  }
+  if(g>10.5&&g<11.5){
+    // abstract corridor: square tube along a sinusoidal path, walls broken by triangle noise, floor
+    float sf=sx_surfF(P-vec3(0.,cos(P.z/3.)*.15,0.));
+    vec2 tun=abs(P.xy-sx_corr(P.z))*vec2(.5,.7071);
+    float n=1.-max(tun.x,tun.y)+(.5-sf);
+    float fl=P.y+1.;
+    tag=fl<n?.05:.35+sf*.6;
+    return min(n,fl);
+  }
+  if(g>11.5&&g<12.5){
+    // transparent cube field: rounded cubes, each nudged off its cell centre
+    vec3 o=vec3(sx_hash(floor(P.xy)+floor(P.z)*7.1),sx_hash(floor(P.yz)+3.3),sx_hash(floor(P.zx)+9.7))*.2*dis*2.;
+    vec3 c=fract(P+o)-.5; float r=dot(c,c)-.21; vec3 a=abs(c);
+    tag=sx_hash(floor(P+o).xy+floor(P+o).z*3.7);
+    return max(max(a.x,a.y),a.z)*.95+r*.05-sz*.875;
+  }
+  if(g>12.5){
+    // random subdivision blocks (Shane): sub-cells extruded to random heights, domed tops, bored holes
+    vec2 q,dim,iq,idd; sx_subdiv(P.xz,T,.35,q,dim,iq,idd);
+    float h=sx_hfB(iq*3.)*1.4+.1;
+    vec3 gP=vec3(q.x,P.y-h*.5+.5,q.y), gD=vec3(dim.x*.5-.005,h*.5+.5,dim.y*.5-.005);
+    float d2=sx_box2(gP.xz,gD.xz,.03);
+    float d=sx_extr(d2,gP.y,gD.y+.025,.03);
+    d=sx_smaxS(d,length(gP-vec3(0.,gD.y-1.5+.025,0.))-1.5,.03);
+    vec3 br=vec3(sx_hash(idd+.43),sx_hash(idd+5.1),sx_hash(idd+9.7));
+    if(br.x<dis) d=sx_smaxS(d,-sx_box2(gP.yz,gD.yz-.12,.003),.03);
+    if(br.y<dis) d=sx_smaxS(d,-sx_box2(gP.xz,gD.xz-.12,.003),.03);
+    if(br.z<dis) d=sx_smaxS(d,-sx_box2(gP.xy,gD.xy-.12,.003),.03);
+    float fl=P.y+1.;
+    tag=fl<d?0.:.25+.75*sx_hash(idd+iq*1.7+.23);
+    return min(d,fl);
+  }
   vec3 c=P;
   if(rep<.5){ vec3 id=floor(P+.5); c=P-id; tag=fract(dot(id,vec3(.13,.29,.41))); }
   if(g<3.5) return sx_rbox(c,vec3(sz),sz*.25);
@@ -886,97 +993,136 @@ float sx_geo(vec3 P,float g,float rep,float sz,float rad,float planes,float sm,f
   float r=sz*sx_sfr(atan(c.y,c.x),sm,sn);
   return max((length(c.xy)-r)*.6,abs(c.z)-sz*clamp(rad*2.,.05,1.));
 }
-// distance in already-warped world space: fold → repetition → A/B blend
-float sx_accD(vec3 W,float sc,float fold,float form,float rep,float gA,float gB,float morph,float uni,float sz,float rad,float planes,float sm,float sn,float T,out float tag){
+// distance in already-warped world space: fold → geometry A/B → facets
+float sx_accD(vec3 W,float sc,float fold,float form,float rep,float gA,float gB,float morph,float uni,float sz,float rad,float planes,float sm,float sn,float dis,float facet,float T,out float tag){
   vec3 P=W/sc; float dr=1.;
   if(fold>.5&&rep<.5) P=fract(P+.5)-.5;            // fold inside each cell, not across the whole journey
   for(int k=0;k<5;k++){ if(float(k)>=fold) break; float m2=max(dot(P,P),.05); P=abs(P)/m2-form; dr/=m2; }
   tag=0.;
-  float dA=sx_geo(P,gA,rep,sz,rad,planes,sm,sn,T,tag), d=dA;
+  float dA=sx_geo(P,gA,rep,sz,rad,planes,sm,sn,dis,T,tag), d=dA;
   if(gB>.5){
-    float tb=0.; float dB=sx_geo(P,gB-1.,rep,sz,rad,planes,sm,sn,T,tb);
+    float tb=0.; float dB=sx_geo(P,gB-1.,rep,sz,rad,planes,sm,sn,dis,T,tb);
     float k=.12; float h=clamp(.5+.5*(dB-dA)/k,0.,1.); float su=mix(dB,dA,h)-k*h*(1.-h);
     d=mix(mix(dA,dB,morph),su,uni); tag=mix(tag,tb,morph);
   }
+  if(facet>0.) d+=(.5-sx_surfF(P*2.))*facet*.25;
   return d/dr*sc;
 }
-Hit shapeAccum(vec2 p,float i,float t,float px,float rep,float steps,float speed,float sc,float camX,float camY,float fe,float spin,
-               float twist,float glitch,float wave,float fold,float form,
-               float gA,float gB,float morph,float uni,float sz,float rad,float planes,float sm,float sn,
-               float reading,float nrm,float thick,float iter,float fade,float tighten,float shafts,float bub){
-  rep=floor(rep+.5); fold=floor(fold+.5); gA=floor(gA+.5); gB=floor(gB+.5); reading=floor(reading+.5);
+#define SXA(w,tg) sx_accD(w,sc,fold,form,rep,gA,gB,morph,uni,sz,rad,planes,sm,sn,dis,facet,T,tg)
+// Catmull-Rom camera path through 16 open junctions of the Menger lattice (after Shane / Otavio Good)
+vec3 sx_cpt(int i){
+  const float sl=1.92, bl=3.84;
+  vec3 c[16]=vec3[16](vec3(0,0,0),vec3(0,0,bl),vec3(sl,0,bl),vec3(sl,0,sl),vec3(sl,sl,sl),vec3(-sl,sl,sl),vec3(-sl,0,sl),vec3(-sl,0,0),
+                      vec3(0,0,0),vec3(0,0,-bl),vec3(0,bl,-bl),vec3(-sl,bl,-bl),vec3(-sl,0,-bl),vec3(-sl,0,0),vec3(-sl,-sl,0),vec3(0,-sl,0));
+  vec3 r=c[0];
+  for(int k=0;k<16;k++) if(k==i) r=c[k];
+  return r;
+}
+vec3 sx_camPath(float t){
+  t=mod(t,16.); float sN=floor(t), st=t-sN; int i=int(sN);
+  vec3 p0=sx_cpt(int(mod(float(i-1)+16.,16.))), p1=sx_cpt(i), p2=sx_cpt(int(mod(float(i+1),16.))), p3=sx_cpt(int(mod(float(i+2),16.)));
+  return ((-p0+p1*3.-p2*3.+p3)*st*st*st+(p0*2.-p1*5.+p2*4.-p3)*st*st+(-p0+p2)*st+p1*2.)*.5;
+}
+Hit shapeAccum(vec2 p,float i,float t,float px,float rep,float path,float steps,float speed,float sc,float camX,float camY,float fe,float spin,float blur,
+               float twist,float glitch,float wave,float facet,float fold,float form,
+               float gA,float gB,float morph,float uni,float sz,float rad,float planes,float dis,float sm,float sn,
+               float reading,float nrm,float mgain,float memMode,float thick,float iter,float fade,float tighten,
+               float light,float aoA,float shA,float sssA,float refA,float edgA,float shafts,float bub){
+  rep=floor(rep+.5); path=floor(path+.5); fold=floor(fold+.5); gA=floor(gA+.5); gB=floor(gB+.5); reading=floor(reading+.5);
   float T=t*speed;
   vec2 uv=p+vec2(camX,camY);
   if(bub>0.) uv+=(sx_bubble(uv,12.,T)+sx_bubble(uv,24.,T))*bub;
   float jit=sx_hash(p*1013.+fract(t*7.13))-.5;
   bool single=rep>.5;
-  // camera: travelling forward through the repetition, or orbiting a single object
-  vec3 ro, rd;
+  // ---- camera
+  vec3 ro, rd, fwd=vec3(0.,0.,1.);
   mat3 R=mat3(1.);
   if(single){
     ro=vec3(0.,0.,-2.2); rd=normalize(vec3(uv,2.2-fe*dot(uv,uv)));
     R=sx_rY(spin*T+.6)*sx_rX(.45+.15*sin(T*.7));
-  } else {
+  } else if(path<.5){
     ro=vec3(0.,0.,T); rd=normalize(vec3(uv,1.-fe*dot(uv,uv)*.5));
     if(spin!=0.){ vec2 a=sin(vec2(1.5707963,0.)+T*spin); mat2 M=mat2(a,-a.y,a.x); rd.xz=M*rd.xz; rd.xy=M*rd.xy; }
+  } else {
+    vec3 lk; float fov=1.;
+    if(path<1.5){            // corridor: follow the same sinusoid that carves the tunnel
+      float z=T*5.*sc; ro=vec3(sx_corr(z/sc)*sc,z); lk=vec3(sx_corr(z/sc+.5)*sc+vec2(0.,.1*sc),z+.5*sc); fov=1.0472;
+    } else if(path<2.5){     // spline through the Menger junctions
+      float sp=T*.35+8.; ro=sx_camPath(sp)*sc; lk=sx_camPath(sp+.5)*sc; fov=1.57;
+    } else {                 // fly-over: high camera looking down at 45°
+      lk=vec3(0.,.5*sc,T); ro=lk+vec3(0.,1.,-1.5)*sc; fov=1./(tan(radians(15.))*4.);
+    }
+    fwd=normalize(lk-ro); vec3 rg=normalize(vec3(fwd.z,0.,-fwd.x)); vec3 up=cross(fwd,rg);
+    vec2 u=uv/max(1.-fe*dot(uv,uv)*.7,.2);
+    rd=normalize(fwd+fov*(u.x*rg+u.y*up));
+    if(path<1.5) rd.xy=sx_rot(sx_corr(lk.z/sc).x/32.)*rd.xy;
+    if(path>2.5) rd.xz=sx_rot(-TAU/8.)*rd.xz;
+    if(spin!=0.) rd.xy=sx_rot(spin*T)*rd.xy;
   }
+  if(blur>0.) rd=normalize(rd*(1.-blur*.03+vec3(sx_hash(p*731.),sx_hash(p*731.+3.),sx_hash(p*731.+7.))*blur*.06));
   vec3 vd=normalize(vec3(p,1.)), L=normalize(vec3(.3,.5,1.));
   float I=0., tw=0., ry=0., sp=0., bw=0., tag=0.;
-  float z=single?max(2.2-sz*3.,0.)+jit*.02:jit;
-  float dmin=1e9; bool hit=false; vec3 hn=vec3(0.,0.,1.); float hz=0.;
-  float layers=0.; vec3 lp=single?vec3(.8,1.,-1.5):ro+vec3(0.,1.,4.);
+  float z=single?max(2.2-sz*3.,0.)+jit*.02:(path>.5?jit*.05*sc:jit);
+  float dmin=1e9, hd=0.; bool hit=false; vec3 hn=vec3(0.,0.,1.); float hz=0.; vec3 hW=vec3(0.);
+  float layers=0.; vec3 lp=single?vec3(.8,1.,-1.5):ro+fwd*.5*sc+vec3(0.,.25*sc,0.);
   float s=.1+jit*.02, fd=1.; vec3 v=vec3(0.);
-  float stepsN=reading>1.5&&reading<2.5?clamp(floor(steps/3.),6.,20.):steps;
+  bool nest=reading>1.5&&reading<2.5;
+  float stepsN=nest?clamp(floor(steps/3.),6.,20.):steps;
+  float cap=(gA>12.5||gB>13.5)?.25*sc:1e9;          // subdivided blocks: never jump past the next cell
   for(int k=0;k<120;k++){
     if(float(k)>=stepsN) break;
-    float zz=reading>1.5&&reading<2.5?s*(single?1.5:3.)+(single?max(2.2-sz*3.,0.):0.):z;
+    float zz=nest?s*(single?1.5:3.)+(single?max(2.2-sz*3.,0.):0.):z;
     vec3 pos=ro+rd*zz;
     // ---- space: depth twist, the "broken" matrix, swell
     vec3 W=single?R*pos:pos;
     vec4 q=vec4(W,.1*T);
-    W.xy*=mat2(cos(twist*(2.+q.z)+vec4(0,11,33,0)));   // twist 1 = the original (2 + depth)
-    W.xy=mix(W.xy,W.xy*mat2(cos(q+vec4(0,11,33,0))),glitch);
+    if(twist!=0.) W.xy*=mat2(cos(twist*(2.+q.z)+vec4(0,11,33,0)));   // twist 1 = the original (2 + depth)
+    if(glitch>0.) W.xy=mix(W.xy,W.xy*mat2(cos(q+vec4(0,11,33,0))),glitch);
     if(wave>0.) W.y+=wave*(sx_seaH(W.xz*.8,T)-.55)*.6;
     float tg;
-    float d=sx_accD(W,sc,fold,form,rep,gA,gB,morph,uni,sz,rad,planes,sm,sn,T,tg);
+    float d=SXA(W,tg);
     if(reading<.5){
       // Happy Accident: every step adds light ∝ 1/d, the ray never stops
       vec3 n;
-      if(nrm>.5){ vec2 e=vec2(.002*sc,0.); float t2;
-        n=normalize(vec3(sx_accD(W+e.xyy,sc,fold,form,rep,gA,gB,morph,uni,sz,rad,planes,sm,sn,T,t2),
-                         sx_accD(W+e.yxy,sc,fold,form,rep,gA,gB,morph,uni,sz,rad,planes,sm,sn,T,t2),
-                         sx_accD(W+e.yyx,sc,fold,form,rep,gA,gB,morph,uni,sz,rad,planes,sm,sn,T,t2))-d);
+      if(nrm>.5){ n=vec3(0.); float t2;
+        for(int j=0;j<3;j++){ vec3 ax=vec3(j==0,j==1,j==2); n+=ax*(SXA(W+ax*.002*sc,t2)-d); }
+        n=normalize(n);
       } else if(gA<.5&&gB<.5&&fold<.5){
         vec3 f=fract(W/sc)-.5, a=abs(f); float cyl=length(a.xy)-rad, pl=min(a.x,a.y)+1e-3+(1.-planes)*2.;
         n=(cyl<pl?vec3(a.xy/max(length(a.xy),1e-4),0.):(a.x<a.y?vec3(1.,0.,0.):vec3(0.,1.,0.)))*sign(f+1e-6)*sign(min(cyl,pl));
       } else n=normalize((single?W:fract(W/sc)-.5)+1e-5);
       float ad=abs(d)+1e-3*sc;
-      // geometries other than the original tubes get a softer peak: rays that crawl along a surface
-      // would otherwise add wildly different amounts per pixel (speckle)
       float pk=(gA<.5&&gB<.5&&fold<.5)?0.:3e-3*sc;
       vec3 rf=reflect(vd,n); float w=1./(ad+pk);
       I+=w; tw+=w*(.5*q.z+length(W-q.xyz)+tg*2.); ry+=w*rf.y;
       sp+=w*pow(max(dot(rf,L),0.),32.); bw+=w/(.5+2.*dot(q.xy,q.xy));
-      z+=.6*ad+pk*.5;
+      z+=min(.6*ad+pk*.5,cap);
     } else if(reading<1.5){
-      // Shane: only a thin shell around the surface glows, lit by a point light
-      if(layers>31.||I+sp>1.||z>16.) break;
-      float aD=(thick-abs(d)*31./32.)/thick;
-      if(aD>0.){
-        vec2 e=vec2(.01*sc,0.); float t2;
-        vec3 sn2=normalize(vec3(sx_accD(W+e.xyy,sc,fold,form,rep,gA,gB,morph,uni,sz,rad,planes,sm,sn,T,t2),
-                                sx_accD(W+e.yxy,sc,fold,form,rep,gA,gB,morph,uni,sz,rad,planes,sm,sn,T,t2),
-                                sx_accD(W+e.yyx,sc,fold,form,rep,gA,gB,morph,uni,sz,rad,planes,sm,sn,T,t2))-d)*sign(d);
-        vec3 ld=lp-W; float lD=max(length(ld),.001); ld/=lD;
-        float spc=pow(max(dot(reflect(-ld,sn2),-rd),0.),8.);
-        float l=max(dot(ld,sn2),0.);
-        float fr=pow(max(1.-max(0.,dot(-rd,sn2)),0.),5.);
-        float att=aD/(1.+lD*.25+lD*lD*.05)*.2;
-        I+=(l+.02+fr*.1)*att; sp+=spc*att; ry+=sn2.y*att; tw+=tg*att;
-        layers++;
+      if(memMode<.5){
+        // Shane, Transparent Lattice: a thin shell glows, lit by a point light travelling with the camera
+        if(layers>31.||I+sp>1.||z>16.*sc) break;
+        float aD=(thick-abs(d)*31./32.)/thick;
+        if(aD>0.){
+          vec3 sn2=vec3(0.); float t2;
+          for(int j=0;j<3;j++){ vec3 ax=vec3(j==0,j==1,j==2); sn2+=ax*(SXA(W+ax*.01*sc,t2)-d); }
+          sn2=normalize(sn2)*sign(d);
+          vec3 ld=lp-W; float lD=max(length(ld),.001); ld/=lD;
+          float spc=pow(max(dot(reflect(-ld,sn2),-rd),0.),8.);
+          float l=max(dot(ld,sn2),0.);
+          float fr=pow(max(1.-max(0.,dot(-rd,sn2)),0.),5.);
+          float att=aD/(1.+lD*.25+lD*lD*.05)*.2;
+          I+=(l+.02+fr*.1)*att; sp+=spc*att; ry+=sn2.y*att; tw+=tg*att;
+          layers++;
+        }
+        z+=min(max(abs(d)*.75,thick*.25),cap);
+      } else {
+        // Shane, Transparent Cube Field: smooth accumulation inside the shell, no light at all
+        if(layers>15.||I>1.||z>10.*sc) break;
+        float aD=(thick-abs(d)*15./16.)/thick;
+        if(aD>0.){ float a=aD*aD*(3.-2.*aD)/(1.+z*z*.25)*.2; I+=a; tw+=tg*a; layers++; }
+        z+=min(max(abs(d)*.7,thick*1.5),cap);
       }
-      z+=max(abs(d)*.75,thick*.25);
-    } else if(reading<2.5){
+    } else if(nest){
       // Star Nest: kaliset orbit density at fixed steps, optionally hugging the geometry
       vec3 kq=W*.35+vec3(1.,.5,.5);
       float tile=.85;
@@ -992,42 +1138,82 @@ Hit shapeAccum(vec2 p,float i,float t,float px,float rep,float steps,float speed
     } else {
       // solid surface: sphere tracing (distances are bent by the space ops, so short steps)
       dmin=min(dmin,abs(d)/max(z,.05));
-      if(abs(d)<.0015*z+.0005){
-        hit=true; hz=z; tag=tg;
-        vec2 e=vec2(.002*sc,0.); float t2;
-        hn=normalize(vec3(sx_accD(W+e.xyy,sc,fold,form,rep,gA,gB,morph,uni,sz,rad,planes,sm,sn,T,t2),
-                          sx_accD(W+e.yxy,sc,fold,form,rep,gA,gB,morph,uni,sz,rad,planes,sm,sn,T,t2),
-                          sx_accD(W+e.yyx,sc,fold,form,rep,gA,gB,morph,uni,sz,rad,planes,sm,sn,T,t2))-d);
-        break;
-      }
-      z+=max(d*.6,.002);
-      if(z>(single?5.:14.)) break;
+      if(abs(d)<.001*(z*.25+1.)*sc){ hit=true; hz=z; tag=tg; hW=W; hd=d; break; }
+      z=max(z+clamp(d*.7,-.05*sc,cap),0.);           // signed: an overshoot steps back out instead of crawling inside
+      if(z>(single?5.:30.*sc)) break;
     }
   }
   Hit h; h.w=-1.; h.cov=1.; h.sd=-1.; h.dc=1.; h.v=0.;
   if(reading<.5){
     I=max(I,1e-4);
-    h.m=I/2e4*(77./max(steps,1.)); h.t=tw/I/TAU; h.n=vec3(0.,ry/I,1.); h.g=vec2(sp/I,bw/I);
+    h.m=I/2e4*(77./max(steps,1.))*exp2(mgain); h.t=tw/I/TAU; h.n=vec3(0.,ry/I,1.); h.g=vec2(sp/I,bw/I);
   } else if(reading<1.5){
-    float fg=exp(-.025*z*z); I*=fg; sp*=fg;
+    if(memMode<.5){ float fg=exp(-.025*z*z/(sc*sc)); I*=fg; sp*=fg; }
     h.m=I+sp; h.t=clamp(.25+sp/max(I+sp,1e-4)*.8+.2*(I+sp)+tw*.3,0.,1.);
+    if(memMode>.5) h.t=clamp(tw/max(I,1e-4)*.7+I*.4,0.,1.);
     h.n=vec3(0.,ry/max(I,1e-4),1.); h.g=vec2(sp/max(I+sp,1e-4),1.);
-  } else if(reading<2.5){
+  } else if(nest){
     v=mix(vec3(length(v)),v,.85)*.01;
     float lum=dot(v,vec3(.3,.45,.25));
     h.m=lum*1.6; h.t=clamp(v.z/max(v.x,1e-4)*.5,0.,1.); h.n=vec3(0.,.4,1.); h.g=vec2(clamp(lum-.6,0.,1.)*.5,1.);
   } else {
+    bool sun=light>.5;
+    vec3 sunD=normalize(vec3(1.,1.,1.));
+    float skyB=sun?clamp(.75+.35*(1.-abs(rd.y)),0.,1.2):0.;
     if(hit){
+      // every query after the hit goes through ONE call of the distance function, in stages:
+      // 0-5 normal · 6-10 occlusion · 11-34 soft shadow · 35-42 subsurface · 43-58 reflection · 59-62 curvature
+      // (the compiler inlines each call: few call sites keep the shader small and quick to compile on phones)
       vec3 rdw=single?R*rd:rd;
-      float dif=max(dot(hn,normalize(vec3(.4,.7,-.6))),0.), fr=pow(1.-abs(dot(hn,rdw)),4.);
+      vec3 gpos=vec3(0.), gneg=vec3(0.);
+      vec3 ld=sunD; float att=1., dif=0., spc=0., fr=0.;
+      float occ=1., oc=0., sca=2.;
+      float st=.02*sc, s2=1.; bool shDone=shA<=0.;
+      float sss=0.;
+      vec3 rr=vec3(0.); float rt=.05*sc, rtag=tag; bool rDone=refA<=0.; float rfl=0.;
+      float csum=0.; vec2 ce=vec2(-1.,1.)*.0125*sc;
+      for(int j=0;j<63;j++){
+        vec3 qp; bool use=true;
+        if(j<6){ vec3 ax=vec3(j/2==0,j/2==1,j/2==2); qp=hW+ax*.002*sc*((j-(j/2)*2)==0?1.:-1.); }
+        else if(j<11){ use=aoA>0.; qp=hW+hn*(.01+float(j-6)*.08)*sc; }
+        else if(j<35){ use=!shDone; qp=hW+hn*.003*sc+ld*st; }
+        else if(j<43){ use=sssA>0.; qp=hW-hn*.005*sc+ld*float(j-34)*.05*sc; }
+        else if(j<59){ use=!rDone; qp=hW+rr*rt; }
+        else { use=edgA>0.; vec3 o=j==59?ce.yxx:j==60?ce.xxy:j==61?ce.xyx:ce.yyy; qp=hW+o; }
+        if(!use) continue;
+        float tq; float dq=SXA(qp,tq);
+        if(j<6){ vec3 ax=vec3(j/2==0,j/2==1,j/2==2); if((j-(j/2)*2)==0) gpos+=ax*dq; else gneg+=ax*dq;
+          if(j==5){
+            hn=normalize(gpos-gneg);
+            if(!sun){ ld=lp-hW; float lD=max(length(ld),.001); ld/=lD; att=1./(1.+lD/sc*.125+lD*lD/(sc*sc)*.05); }
+            dif=max(dot(hn,ld),0.); if(!sun) dif=pow(dif,2.)*1.6;
+            spc=pow(max(dot(hn,normalize(ld-rdw)),0.),24.);
+            fr=pow(1.-max(dot(hn,-rdw),0.),4.);
+            rr=reflect(rdw,hn);
+          } }
+        else if(j<11){ float hr=(.01+float(j-6)*.08)*sc; oc+=(hr-dq)*sca/sc; sca*=.7; if(j==10) occ=mix(1.,clamp(1.-oc,0.,1.),aoA); }
+        else if(j<35){ s2=min(s2,8.*dq/st); if(dq<0.||st>4.*sc) shDone=true; st+=clamp(dq,.01*sc,.25*sc); }
+        else if(j<43){ sss+=clamp(dq/(float(j-34)*.05*sc),0.,1.); }
+        else if(j<59){ if(dq<.0025*sc*(rt*.25+1.)||rt>8.*sc){ rDone=true; rtag=tq; rfl=refA*exp(-rt/(3.*sc))*(.4+.6*fr); } else rt+=dq; }
+        else csum+=dq;
+      }
+      float sh=shA>0.?mix(1.,clamp(s2,0.,1.),shA):1.;
+      sss=sssA>0.?smoothstep(0.,1.,sss/8.)*sssA*(1.-dif*sh):0.;
+      // curvature lines (Nimitz): the centre sample is the distance found at the hit
+      float ink=edgA>0.?mix(1.,clamp(1.-abs((csum-4.*hd)*.125/(.0125*.0125*sc)),0.,1.),edgA):1.;
+      float fg=sun?smoothstep(.4,1.,hz/(30.*sc)):1.-exp(-hz*hz/(sc*sc)*.012);
+      float lum=((.18+dif*sh*.9)*occ+sss*.9+spc*sh*.6+fr*.25)*att*ink;
+      if(sun) lum+=.25*occ*skyB;
+      lum=mix(lum,skyB,fg);
+      h.m=lum*(1.+rfl*.5); h.t=clamp(mix(tag,rtag,rfl*.6),0.,1.);
+      if(sun) h.t=mix(h.t,.95,fg);
       vec3 rf=reflect(rdw,hn);
-      float fg=exp(-.012*hz*hz/(sc*sc));
-      h.m=(.18+.7*dif+fr*.5)*fg; h.t=clamp(.45+.35*hn.y+.15*hn.x+tag*.3,0.,1.);
-      h.n=vec3(0.,rf.y,1.); h.g=vec2(pow(max(dot(rf,normalize(vec3(.4,.7,-.6))),0.),24.)*fg,1.);
+      h.n=vec3(0.,rf.y,1.); h.g=vec2(spc*sh*att*ink,1.);
     } else {
       float gl=exp(-dmin*60.)*.6;
-      h.m=gl; h.t=.85; h.n=vec3(0.,.5,1.); h.g=vec2(0.,1.);
+      h.m=sun?skyB:(single?gl:0.); h.t=sun?.95:.85; h.n=vec3(0.,.5,1.); h.g=vec2(0.,1.);
     }
+    if(sun) h.m+=pow(max(dot(single?R*rd:rd,sunD),0.),8.)*.5;
   }
   if(shafts>0.){
     // light shafts from the sea, over any combination
@@ -1037,6 +1223,107 @@ Hit shapeAccum(vec2 p,float i,float t,float px,float rep,float steps,float speed
     shf=pow(shf*mask,2.)*shafts;
     h.m+=shf*.5; h.t=mix(h.t,1.,clamp(shf,0.,1.)*.5);
   }
+  return h;
+}
+#undef SXA
+`,
+  weave: /* glsl */ `
+// ---- Tejido 2D: motif × iterated space. returns (height 0..1, palette t, distance to the motif's lines, radial l)
+vec4 sx_motif(vec2 P,float motif,float T,float web,float strands,float mgn,float seed,float sc){
+  if(motif<.5){
+    // spectral rings (after the 238-char "metaglsl"): rings per cell with an angular ripple
+    vec2 d=fract(P)-.5; float l=length(d);
+    float mod1=1.+sin(max(atan(d.y,d.x)+1.57,0.)/.1)*.05;
+    float k=l*mod1*(2.+cos(T+(P.x+P.y)*3./8.));
+    // the original's channels run at frequencies 3, 2, 1: the slow one sets the brightness, and
+    // centre → edge maps to the palette (light colour in the middle, as the white cores of the original)
+    float hh=clamp(cos(k),0.,1.);
+    float ph=.5*clamp(cos(k*3.),0.,1.)+.5*clamp(cos(k*2.),0.,1.);   // red + green: what whitens the cores
+    return vec4(hh,ph,abs(fract(k*3./TAU)-.5)/(3.*mod1),l);
+  }
+  if(motif<1.5){
+    // 2nd-order Voronoi (after Shane's Perspex Web Lattice): cells + dark web where F2≈F1
+    vec2 g=floor(P), f=P-g; vec3 dd=vec3(1.); vec2 cid=g;
+    for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){
+      vec2 o=vec2(x,y); vec2 hp=sx_h22(g+o+seed*1.7);
+      o+=sin(hp*TAU+T)*.45+.5-f;
+      float dz=dot(o,o);
+      if(dz<dd.x) cid=g+vec2(x,y);
+      dd.y=max(dd.x,min(dd.y,dz)); dd.x=min(dd.x,dz);
+    }
+    float c=max(dd.y/1.2-dd.x,0.)/1.2;
+    if(c<web) return vec4(smoothstep(.7,1.,1.-c)*.2,.02,c,c);
+    return vec4(c,.2+.8*sx_hash(cid+seed),c,c);
+  }
+  if(motif<2.5){
+    // noise flow strands (after Shane): each cell grows a short strand along a noise angle
+    vec2 ip=floor(P); vec2 lp=P-ip-.5;
+    float best=0., dmn=1e3, tt=0.;
+    for(int j=-2;j<=2;j++) for(int i=-2;i<=2;i++){
+      vec2 o=vec2(i,j)+sx_h22(ip+vec2(i,j)+seed)*.25;
+      float al=1., sh=sx_hash(ip+vec2(i,j)+seed*3.1);
+      for(int n=0;n<8;n++){
+        if(float(n)>=strands) break;
+        float a=(sx_fbm((ip+o)/sc*1.5+seed,3.,.5)-.5)*TAU*2.+T*.15;
+        vec2 r=vec2(cos(a),sin(a))*(2.4/strands);
+        vec2 pa=o-lp, ba=r; float hh=clamp(dot(-pa,ba)/dot(ba,ba),0.,1.);
+        float dl=length(-pa-ba*hh);
+        float w=(1.-smoothstep(0.,.06,dl-.02))*al*(1.-al+.15)*1.6;
+        if(w>best){ best=w; tt=sh; }
+        dmn=min(dmn,dl);
+        o+=r; al-=1./strands;
+      }
+    }
+    return vec4(clamp(best,0.,1.),tt,dmn,dmn);
+  }
+  // random subdivision (after Shane): offset brick cells split three times, animated
+  vec2 q,dim,iq,idd; sx_subdiv(P,T,mgn,q,dim,iq,idd);
+  float bd=sx_box2(q,dim*.5-.04,.05);
+  float hh=clamp(-bd*3.,0.,1.); hh=sqrt(hh);
+  return vec4(hh,.15+.85*sx_hash(idd+iq*1.7+seed),abs(bd),-bd);
+}
+vec4 sx_weave(vec2 p,float t,float motif,float sc,float web,float strands,float mgn,float anim,float seed,float iter,float drift,float flow,float scroll){
+  float T=t*anim;
+  vec2 P=p*sc*(motif>2.5?.4:1.)-vec2(1.)*t*scroll*sc*.5;
+  if(flow>0.){ float a=sx_fbm(P*.15+seed+t*.05,3.,.5)*TAU*2.; P+=vec2(cos(a),sin(a))*flow*2.; }
+  vec4 best=vec4(-1.,0.,1e3,0.);
+  for(int k=0;k<4;k++){
+    if(float(k)>=iter) break;
+    vec4 m=sx_motif(P,motif,T,web,strands,mgn,seed,sc);
+    if(motif<.5) best.y=max(best.y,m.y);              // rings: per-channel max, as in the original
+    else if(m.x>best.x) best.y=m.y;
+    best.x=max(best.x,m.x);
+    best.z=min(best.z,m.z); best.w=m.w;
+    P+=cos(m.w)*drift*8.;                             // each pass shifts the space by what it just saw (max blend)
+  }
+  return best;
+}
+Hit shapeWeave(vec2 p,float i,float t,float px,float motif,float sc,float width,float web,float strands,float mgn,float anim,float seed,
+               float iter,float drift,float flow,float scroll,float coverage,float relief,float ink){
+  motif=floor(motif+.5); iter=floor(iter+.5);
+  vec4 w=sx_weave(p,t,motif,sc,web,strands,mgn,anim,seed,iter,drift,flow,scroll);
+  float unit=1./(sc*(motif>2.5?.4:1.));
+  Hit h;
+  vec2 gr=vec2(0.); float lap=0.;
+  if(relief>0.||ink>0.){
+    float e=.0025; vec4 hs=vec4(0.);                  // +x, +y, -x, -y through a single call site
+    for(int j=0;j<4;j++){
+      if(j>1&&ink<=0.) break;
+      vec2 o=j==0?vec2(e,0.):j==1?vec2(0.,e):j==2?vec2(-e,0.):vec2(0.,-e);
+      hs[j]=sx_weave(p+o,t,motif,sc,web,strands,mgn,anim,seed,iter,drift,flow,scroll).x;
+    }
+    gr=vec2(hs.x-w.x,hs.y-w.x)/e;
+    if(ink>0.) lap=(hs.x+hs.y+hs.z+hs.w-4.*w.x)/(e*e);
+  }
+  float dl=w.z*unit;                                  // distance to the motif's lines, in layer units
+  h.dc=dl; h.w=width*unit;
+  h.sd=coverage>.5?dl-width*unit:-1.;
+  h.cov=coverage>.5?1.-smoothstep(-px,px,h.sd):1.;
+  h.n=normalize(vec3(-gr*relief*.012,1.));
+  h.g=length(gr)>1e-4?-normalize(gr):vec2(0.,1.);
+  h.v=w.x;
+  h.t=w.y;
+  h.m=1.-ink*smoothstep(0.,1.,sqrt(abs(lap))*.004*unit*30.);
   return h;
 }`,
   field: /* glsl */ `
@@ -1331,7 +1618,7 @@ export const PERIM_FN: Partial<Record<ShapeType, string>> = {
 
 export const SHAPE_FN: Record<ShapeType, string> = {
   circle: 'shapeCircle', box: 'shapeBox', polygon: 'shapePolygon', superformula: 'shapeSuperformula', hopf: 'shapeHopf', knot: 'shapeKnot',
-  ribbon: 'shapeRibbon', arc: 'shapeArc', orb: 'shapeOrb', blob: 'shapeBlob', particles: 'shapeParticles', field: 'shapeField', volume: 'shapeVolume', accum: 'shapeAccum',
+  ribbon: 'shapeRibbon', arc: 'shapeArc', orb: 'shapeOrb', blob: 'shapeBlob', particles: 'shapeParticles', field: 'shapeField', volume: 'shapeVolume', accum: 'shapeAccum', weave: 'shapeWeave',
 };
 export const SHADE_FN: Record<ShadeType, string> = {
   lit: 'shadeLit',

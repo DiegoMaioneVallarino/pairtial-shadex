@@ -12,13 +12,14 @@ import { MAX_LIGHTS, clone, type Scene, type Layer, type Light, type Hex, type E
 import { SHAPES, SHADES } from './primitives';
 import { makeLayer, makeLight, makeGroup } from './presets';
 
-export type Archetype = 'orbe' | 'fibras' | 'luz' | 'cosmos' | 'objeto3d' | 'viaje' | 'seda' | 'vidrio' | 'volumen' | 'liquido' | 'simbolo' | 'claro';
+export type Archetype = 'orbe' | 'fibras' | 'luz' | 'cosmos' | 'objeto3d' | 'viaje' | 'tejido' | 'seda' | 'vidrio' | 'volumen' | 'liquido' | 'simbolo' | 'claro';
 export const ARCHETYPES: { id: Archetype; label: string; hint: string }[] = [
   { id: 'fibras', label: 'Fibras', hint: 'Fibración de Hopf y nudos en 3D' },
   { id: 'orbe', label: 'Orbe', hint: 'Objeto iluminado por focos: resplandor espacial y focos interiores' },
   { id: 'luz', label: 'Luz sobre oscuro', hint: 'Cintas y arcos que emiten luz' },
   { id: 'cosmos', label: 'Cosmos', hint: 'Nebulosas, horizontes y pulsos de ruido fractal' },
   { id: 'viaje', label: 'Viaje fractal', hint: 'Espejos fractales, membranas de luz, estrellas y mar: luz acumulada en movimiento' },
+  { id: 'tejido', label: 'Tejido 2D', hint: 'Anillos, telarañas Voronoi, hebras de flujo y subdivisiones con relieve' },
   { id: 'objeto3d', label: 'Objeto 3D', hint: 'Dados, celosías, giroides y túneles con holofoil, vidrio o seda' },
   { id: 'seda', label: 'Seda', hint: 'Pliegues satinados' },
   { id: 'vidrio', label: 'Vidrio', hint: 'Esferas que refractan' },
@@ -248,7 +249,22 @@ export function generate(seed = newSeed(), archetype?: Archetype): Scene {
 
   if (kind === 'viaje') {
     // the paradigm: space × geometry × reading, combined with rules that keep the result coherent
-    const reading = r.pick([0, 0, 0, 0, 0, 1, 1, 2, 2, 3] as const);
+    const special = r.chance(0.35) ? r.pick(['vuelo', 'pasillo', 'cubos', 'bloques'] as const) : null;
+    if (special) {
+      const conf: Record<string, number> = ({
+        vuelo: { path: 2, reading: 3, geoA: 10, steps: 92, light: 0, ao: 0.8, reflect: r.range(0.2, 0.5), edges: 0, memMode: 0, scale: 1, speed: 1, disorder: 0.5, thick: 0.0125, blur: 0, fisheye: 0, spin: 0, shadow: 0, sss: 0 },
+        pasillo: { path: 1, reading: r.chance(0.6) ? 3 : 0, geoA: 11, steps: 100, light: 0, ao: 0.7, reflect: 0, edges: r.range(0.6, 1), memMode: 0, scale: r.range(0.8, 1.1), speed: r.range(0.6, 1), facet: r.range(0, 0.4), mirrorGain: 4.5, disorder: 0.5, thick: 0.0125, blur: 0, fisheye: 0, spin: 0, shadow: 0, sss: 0 },
+        cubos: { path: 0, reading: 1, geoA: 12, steps: 56, memMode: 1, thick: r.range(0.03, 0.04), blur: r.range(0.3, 0.7), fisheye: 1, spin: r.range(0.25, 0.45), speed: r.range(2, 3.2), scale: 1, size: 0.24, disorder: r.range(0.3, 0.7), light: 0, ao: 0, reflect: 0, edges: 0, shadow: 0, sss: 0 },
+        bloques: { path: 3, reading: 3, geoA: 13, steps: 96, light: 1, ao: 0.8, shadow: r.range(0.6, 0.9), sss: r.range(0.5, 0.9), reflect: r.range(0.1, 0.4), edges: 0, memMode: 0, scale: 1, speed: 1, disorder: r.range(0.3, 0.7), thick: 0.0125, blur: 0, fisheye: 0.35, spin: 0 },
+      } as Record<string, Record<string, number>>)[special];
+      const trip = makeLayer('accum', 'emit', {
+        name: { vuelo: 'Vuelo por el fractal', pasillo: 'Pasillo', cubos: 'Cubos translúcidos', bloques: 'Bloques subdivididos' }[special], palette: ramp(p, 0, r), warp: still,
+        shape: { repeat: 0, geoB: 0, twist: 0, glitch: 0, ...conf },
+        shade: { flow: 0, intensity: r.range(1.1, 1.4), base: 1, mirror: conf.reading === 0 ? 0.9 : 0.25, spec: r.range(1, 1.4), opacity: 1 },
+      });
+      layers.push(trip);
+    }
+    const reading = special ? 0 : r.pick([0, 0, 0, 0, 0, 1, 1, 2, 2, 3] as const);
     const single = reading === 0 && r.chance(0.2);
     const geoA = single ? r.pick([3, 5, 6, 8] as const) : reading === 3 ? r.pick([9, 1, 2] as const)
       : reading === 1 ? r.pick([1, 1, 0, 3, 5, 7, 7, 8] as const)   // the gyroid's distance is too rough for thin membranes
@@ -275,8 +291,30 @@ export function generate(seed = newSeed(), archetype?: Archetype): Scene {
       shade: { flow: r.range(0, 0.04), intensity: r.range(1.05, 1.3), base: reading === 0 ? r.range(0.15, 0.35) : 1, mirror: reading === 0 ? 0.9 : reading === 1 ? 0.25 : 0.05, spec: r.range(0.9, 1.4), opacity: 1 },
       color: reading === 0 ? { mode: 'cosine', freq: r.range(0.8, 1.3), spread: r.range(0.2, 0.4) } : undefined,
     });
-    layers.push(trip);
-    if (geoB && r.chance(0.6)) anims[`${trip.id}.shape.morph`] = { min: 0, max: 1, speed: +(r.range(0.08, 0.16) * tempo).toFixed(3), phase: r.range(0, 1), ease: 'apple', hold: 0.25 };
+    if (!special) layers.push(trip);
+    if (!special && geoB && r.chance(0.6)) anims[`${trip.id}.shape.morph`] = { min: 0, max: 1, speed: +(r.range(0.08, 0.16) * tempo).toFixed(3), phase: r.range(0, 1), ease: 'apple', hold: 0.25 };
+  }
+
+  if (kind === 'tejido') {
+    const motif = r.pick([0, 1, 1, 2, 3, 3] as const);
+    const mat = motif === 2 ? 'glow' : r.pick(motif === 0 ? ['emit', 'emit', 'holo'] as const : ['silk', 'holo', 'emit', 'glass'] as const);
+    const shadeP: Record<string, Record<string, number>> = {
+      emit: { flow: 0, intensity: r.range(1.2, 1.6), base: 1, mirror: motif === 0 ? 0 : r.range(0.2, 0.5), spec: motif === 0 ? 0 : 1, opacity: 1 },
+      silk: { light: r.range(1.1, 1.5), sheen: r.range(0.7, 1.1), gloss: r.range(24, 40), shadow: 0.6, rim: 0.5, opacity: 1, flow: 0 },
+      holo: { flow: 0.03, base: r.range(0.2, 0.4), film: r.range(0.6, 0.85), thickness: r.range(1, 1.8), bands: r.range(0.2, 0.45), bandFreq: r.range(6, 12), bandAngle: r.range(0, 6.28), sparkle: r.range(0.2, 0.5), sparkleSize: 0.005, gloss: 1, opacity: 1 },
+      glass: { flow: 0, transparency: 0.3, refraction: r.range(0.1, 0.2), fresnel: 1, highlight: 1.3, iridescence: 0.2, tint: 0.3, dispersion: r.range(0.3, 0.8) },
+      glow: { intensity: 1.2, core: 1.1, fill: 0.7, halo: 0.15, edge: 0, flow: 0, falloff: 0 },
+    };
+    layers.push(makeLayer('weave', mat, {
+      name: ['Anillos', 'Telaraña', 'Hebras de flujo', 'Subdivisión'][motif], palette: ramp(p, 0, r), warp: still,
+      shape: { motif, scale: motif === 0 ? r.range(6, 10) : motif === 1 ? r.range(3, 6) : motif === 2 ? r.range(24, 34) : r.range(2.4, 4),
+        width: motif === 2 ? r.range(0.03, 0.05) : 0.06, web: r.range(0.05, 0.1), strands: r.int(4, 6), margin: r.range(0.28, 0.4), anim: r.range(0.4, 1) * tempo, seed: r.int(0, 99),
+        iterate: motif === 2 ? 1 : r.pick([1, 1, 2, 3]), drift: r.range(0.15, 0.3), flow: r.chance(0.3) ? r.range(0.1, 0.4) : 0, scroll: r.range(0.05, 0.5) * tempo,
+        coverage: motif === 2 ? 1 : 0, relief: motif === 0 || motif === 2 ? 0 : r.range(1.2, 2.6), ink: motif === 1 || motif === 3 ? r.range(0.3, 0.7) : 0 },
+      shade: shadeP[mat],
+      color: motif === 2 ? { mode: 'cosine', freq: r.range(2, 4), spread: r.range(0.3, 0.45) } : undefined,
+    }));
+    if (mat === 'holo') lights = [makeLight({ name: 'Barrido', kind: 'sweep', x: 0, y: 0, radius: 0.08, rotation: r.range(0.3, 1.2), intensity: 1.3, color: '#ffffff', height: 0.5, orbit: 0.9, speed: 0.2 * tempo, aspect: 0.5 })];
   }
 
   if (kind === 'objeto3d') {

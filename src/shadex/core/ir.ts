@@ -6,7 +6,7 @@
 
 export type Hex = string; // "#rrggbb"
 
-export type ShapeType = 'circle' | 'box' | 'polygon' | 'superformula' | 'ribbon' | 'arc' | 'orb' | 'blob' | 'particles' | 'hopf' | 'knot' | 'field' | 'volume' | 'accum';
+export type ShapeType = 'circle' | 'box' | 'polygon' | 'superformula' | 'ribbon' | 'arc' | 'orb' | 'blob' | 'particles' | 'hopf' | 'knot' | 'field' | 'volume' | 'accum' | 'weave';
 export type ShadeType = 'lit' | 'glow' | 'silk' | 'glass' | 'solid' | 'holo' | 'emit';
 export type BlendMode = 'normal' | 'add' | 'screen' | 'multiply';
 

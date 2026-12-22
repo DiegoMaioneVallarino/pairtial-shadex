@@ -202,6 +202,31 @@ cerrados, sino tres ejes independientes más unos extras, y cualquier combinaci�
 **Extras** (del mar, sobre cualquier combinación): `shafts` (rayos de luz) y `bubbles` (burbujas que deforman
 la vista).
 
+**Cámara** (`path`):
+- recta;
+- pasillo serpenteante, que sigue la misma curva que talla el túnel;
+- recorrido por puntos: una curva Catmull-Rom por 16 cruces del Menger (Fractal Flythrough);
+- sobrevuelo: alto, mirando abajo a 45° (Random Subdivision).
+
+`blur` hace variar el rayo al azar para conseguir el desenfoque de Cube Field.
+
+**Geometrías nuevas:**
+- Menger multicapa: madera, metal y oro, que van al color de sombra, medio y luz de la paleta.
+- Pasillo facetado: ruido triangular de Nimitz y suelo.
+- Cajas con desorden: Cube Field.
+- Bloques subdivididos: subdivisión aleatoria extruida, con cúpulas y huecos (`disorder`).
+- `facet` aplica la rugosidad facetada a cualquier geometría.
+
+**Superficie completa:** luz puntual junto a la cámara o sol con cielo (`light`), y además `ao` (oclusión),
+`shadow` (sombras suaves), `sss` (translucidez), `reflect` (un rebote) y `edges` (líneas de curvatura de Nimitz).
+Todas las consultas posteriores al impacto pasan por una sola llamada a la función de distancia. El compilador
+GLSL copia cada llamada, así que pocas llamadas mantienen el shader pequeño y rápido de compilar en móvil.
+
+**Membranas:** `memMode` elige entre la luz puntual de Lattice y la acumulación suave sin luz de Cube Field.
+
+`mirrorGain` (×2ⁿ) ajusta la exposición del espejo para geometrías lejanas, como el pasillo, cuya acumulación
+1/d es mucho menor que la de los tubos del original.
+
 Reglas que conviene respetar (el generador ya las aplica):
 - Membranas y superficie necesitan distancias honestas. Con ellas, deja `twist`, `glitch` y `fold` bajos.
 - El espejo tolera todo, pero los toros y el plegado producen grano con la lectura 1/d. Las otras geometrías
@@ -219,10 +244,38 @@ Plantillas: **Espejo fractal**, **Celosía translúcida**, **Nido de estrellas**
 **Accidente en celosía**, **Dado en espejo**, **Tubos ↔ cajas**, **Membranas del mar** y **Estrellas en giroide**.
 El generador tiene el estilo **Viaje fractal**, que combina los ejes con esas reglas.
 
+## Tejido 2D: el paradigma en el plano
+
+`weave` (Tejido 2D) lleva la misma idea al plano. Funciona con cualquier material (seda, holofoil, vidrio,
+Emisión, Luz).
+
+- **Motivo:**
+  - anillos espectrales (el "metaglsl" de 238 caracteres);
+  - celdas Voronoi con telaraña (Perspex Web Lattice);
+  - hebras de flujo (Noise Flow Lines);
+  - subdivisión aleatoria (Random Subdivision).
+- **Espacio:**
+  - `iterate`/`drift`: cada pasada desplaza el espacio según lo que acaba de ver y se queda con el máximo,
+    la versión 2D del "accidente";
+  - `flow`: arrastre por un campo de ruido;
+  - `scroll`: desplazamiento.
+- **Relieve:**
+  - `relief`: normales a partir de la altura del motivo;
+  - `ink`: contornos de tinta por curvatura;
+  - `coverage`: campo completo o solo líneas y figuras, para el material Luz.
+
+En los anillos, el brillo sale del canal de frecuencia baja y el color del máximo por canal, como en el original:
+núcleos blancos y azul profundo entre celdas con su paleta.
+
+Plantillas nuevas: **Vuelo por el fractal**, **Pasillo abstracto**, **Campo de cubos translúcidos**, **Bloques
+subdivididos**, **Pasillo en espejo**, **Anillos espectrales**, **Telaraña de perspex**, **Hebras de flujo**,
+**Subdivisión holográfica** y **Telaraña iterada**. El generador tiene el estilo **Tejido 2D**, y el de **Viaje**
+incluye ahora vuelos, pasillos, cubos y bloques.
+
 ## Generar y explorar
 
 `generate(seed?, archetype?)` crea una escena aleatoria pero coherente a partir de un **arquetipo**
-(`orbe`, `fibras`, `luz`, `cosmos`, `viaje`, `objeto3d`, `seda`, `vidrio`, `volumen`, `liquido`, `simbolo`, `claro`) y reglas fijas:
+(`orbe`, `fibras`, `luz`, `cosmos`, `viaje`, `tejido`, `objeto3d`, `seda`, `vidrio`, `volumen`, `liquido`, `simbolo`, `claro`) y reglas fijas:
 
 - color: un tono base de familias agradables + una armonía (análoga, complementaria dividida, triádica, monocroma); el fondo siempre teñido por la paleta
 - composición: el elemento principal en un tercio; luces y elementos secundarios lo equilibran
